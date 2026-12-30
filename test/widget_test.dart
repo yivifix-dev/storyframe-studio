@@ -607,4 +607,55 @@ void main() {
 
     ctrl.dispose();
   });
+
+  test('Blender 3D Roblox config persists locally and generates valid JSON job spec', () {
+    final base = SeedData.createDemoProject();
+    final char0 = base.characters.first.copyWith(
+      blender3dConfig: const {
+        'skin_hex': '#F4C997',
+        'shirt_hex': '#2563EB',
+        'accessory': 'beanie',
+      },
+    );
+    final loc0 = base.locations.first.copyWith(
+      blender3dConfig: const {'environment_preset': 'ice_city'},
+    );
+    final scene0 = base.episodes.first.scenes.first.copyWith(
+      blender3dConfig: const {'action': 'talk', 'expression': 'surprised'},
+    );
+
+    final updated = base.copyWith(
+      characters: [char0, ...base.characters.skip(1)],
+      locations: [loc0, ...base.locations.skip(1)],
+      episodes: [
+        base.episodes.first.copyWith(
+          scenes: [scene0, ...base.episodes.first.scenes.skip(1)],
+        ),
+        ...base.episodes.skip(1),
+      ],
+    );
+
+    // Local roundtrip preserves blender3dConfig
+    final restored = StoryboardProject.fromMap(updated.toLocalMap());
+    expect(restored.characters.first.blender3dConfig['accessory'], equals('beanie'));
+    expect(restored.locations.first.blender3dConfig['environment_preset'], equals('ice_city'));
+    expect(restored.episodes.first.scenes.first.blender3dConfig['action'], equals('talk'));
+
+    // Supabase rows remain backward-compatible (no unknown columns)
+    expect(char0.toMap().containsKey('blender_3d_config'), isFalse);
+    expect(loc0.toMap().containsKey('blender_3d_config'), isFalse);
+    expect(scene0.toSupabaseRow().containsKey('blender_3d_config'), isFalse);
+
+    // AiPromptFormat.blender3dSpec builds valid JSON
+    final specStr = AiPromptAssistant.buildMasterPrompt(
+      project: restored,
+      episode: restored.episodes.first,
+      scene: restored.episodes.first.scenes.first,
+      format: AiPromptFormat.blender3dSpec,
+    );
+    final decoded = jsonDecode(specStr) as Map<String, dynamic>;
+    expect(decoded['schema'], equals('storyframe.blender_roblox_job.v1'));
+    expect(decoded['scene']['locked_location']['environment_preset'], equals('ice_city'));
+    expect(decoded['scene']['roblox_3d']['action'], equals('talk'));
+  });
 }

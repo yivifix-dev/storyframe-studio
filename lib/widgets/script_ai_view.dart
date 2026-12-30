@@ -193,6 +193,14 @@ class _ScriptAiViewState extends State<ScriptAiView> {
                     onSelected: (_) =>
                         setState(() => _format = AiPromptFormat.aiAgentSpec),
                   ),
+                  ChoiceChip(
+                    key: const Key('chip_format_blender_3d'),
+                    label: const Text('Blender 3D',
+                        style: TextStyle(fontSize: 12)),
+                    selected: _format == AiPromptFormat.blender3dSpec,
+                    onSelected: (_) =>
+                        setState(() => _format = AiPromptFormat.blender3dSpec),
+                  ),
                   const SizedBox(width: 4),
                   FilledButton.icon(
                     key: const Key('btn_start_gemini_relay_queue'),
@@ -210,6 +218,24 @@ class _ScriptAiViewState extends State<ScriptAiView> {
                         scenes.isEmpty ? null : () => _copyFullEpisodePrompts(context),
                     icon: const Icon(Icons.copy_all, size: 17),
                     label: const Text('Copiar todo el episodio'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: scenes.isEmpty
+                        ? null
+                        : () {
+                            final jsonStr = widget.controller
+                                .exportEpisodeBlenderManifestJson();
+                            Clipboard.setData(ClipboardData(text: jsonStr));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Manifiesto JSON 3D (Blender) del episodio copiado al portapapeles.',
+                                ),
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.view_in_ar_rounded, size: 16),
+                    label: const Text('JSON 3D Episodio'),
                   ),
                 ],
               ),

@@ -11,6 +11,7 @@ enum AiPromptFormat {
   geminiStyleApp,
   videoMotion,
   aiAgentSpec,
+  blender3dSpec,
 }
 
 class PromptContextCheck {
@@ -492,6 +493,59 @@ class AiPromptAssistant {
                   })
               .toList(),
           'anti_hallucination_rules': guardrails,
+        },
+      };
+      return const JsonEncoder.withIndent('  ').convert(payload);
+    }
+
+    // -------------------------------------------------------------------------
+    // FORMAT 2B: ESPECIFICACIÓN BLENDER 3D ROBLOX (render_scene.py / Agentes)
+    // -------------------------------------------------------------------------
+    if (format == AiPromptFormat.blender3dSpec) {
+      final payload = {
+        'schema': 'storyframe.blender_roblox_job.v1',
+        'blender_command':
+            'blender --background --python blender_engine/render_scene.py -- --job scene_$sceneNum.json --mode video --output scene_$sceneNum.mp4',
+        'project_title': project.title,
+        'episode_number': episode.episodeNumber,
+        'episode_title': episode.title,
+        'scene': {
+          'number': '#$sceneNum',
+          'title': scene.title,
+          'aspect_ratio': preset.code,
+          'duration_seconds': scene.durationSec,
+          'camera': {
+            'shot_type': scene.shotType,
+            'movement': scene.cameraMove,
+            'lens': scene.lens,
+            'transition_out': scene.transition,
+          },
+          if (location != null)
+            'locked_location': {
+              'name': location.name,
+              'environment_preset':
+                  location.blender3dConfig['environment_preset'] ?? 'auto',
+              'visual_description': location.visualDescription,
+              'lighting_mood': location.lightingMood,
+              if ((location.blender3dConfig['asset_path'] ?? '')
+                  .toString()
+                  .isNotEmpty)
+                'asset_path': location.blender3dConfig['asset_path'],
+            },
+          'locked_characters': chars
+              .map((c) => {
+                    'name': c.name,
+                    'color_hex': c.colorHex,
+                    'base_canonical_appearance': c.appearancePrompt,
+                    'roblox': c.blender3dConfig,
+                  })
+              .toList(),
+          'roblox_3d': scene.blender3dConfig,
+          'narrative_script': actionNarrative,
+          'visual_context': scene.contextText,
+          'dialogue_and_sfx': scene.dialogueText,
+          if (scene.temporaryModifiers.trim().isNotEmpty)
+            'temporary_character_modifiers': scene.temporaryModifiers.trim(),
         },
       };
       return const JsonEncoder.withIndent('  ').convert(payload);

@@ -330,6 +330,23 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
             widget.controller.activeProject.characters.length %
                 StoryConstants.paletteHexes.length];
 
+    // Blender 3D Roblox appearance state
+    final existing3d = existing?.blender3dConfig ?? const {};
+    String rbSkin = (existing3d['skin_hex'] ?? '#F4C997').toString();
+    String rbShirt = (existing3d['shirt_hex'] ?? selectedColor).toString();
+    String rbPants = (existing3d['pants_hex'] ?? '#1E293B').toString();
+    String rbAccessory = (existing3d['accessory'] ?? 'hair_spiky').toString();
+    if (!StoryConstants.robloxAccessories.containsKey(rbAccessory)) {
+      rbAccessory = 'hair_spiky';
+    }
+    String rbBackAcc = (existing3d['back_accessory'] ?? 'none').toString();
+    if (!StoryConstants.robloxBackAccessories.containsKey(rbBackAcc)) {
+      rbBackAcc = 'none';
+    }
+    final rbAssetCtrl = TextEditingController(
+      text: (existing3d['asset_path'] ?? '').toString(),
+    );
+
     // Turnaround / Character Sheet state inside the creation/edit modal
     String? existingSheetUrl = existing?.referenceImageUrl;
     Uint8List? pendingSheetBytes;
@@ -642,6 +659,188 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                         );
                       }).toList(),
                     ),
+                    const SizedBox(height: 14),
+                    // BLENDER 3D ROBLOX APPEARANCE PANEL
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEA580C).withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFFEA580C).withValues(alpha: 0.30),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.view_in_ar_rounded,
+                                  size: 16, color: Color(0xFFEA580C)),
+                              SizedBox(width: 6),
+                              Text(
+                                'Apariencia 3D Roblox (Blender)',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          const Text('Tono de piel:',
+                              style: TextStyle(fontSize: 11.5)),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            children: StoryConstants.robloxSkinPresets
+                                .map((hex) => GestureDetector(
+                                      onTap: () => setLocal(() => rbSkin = hex),
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          color: parseHexColor(hex),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: rbSkin == hex
+                                                ? Colors.black
+                                                : Colors.black26,
+                                            width: rbSkin == hex ? 2.5 : 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ))
+                                .toList(),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text('Camisa / Torso:',
+                              style: TextStyle(fontSize: 11.5)),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            children: StoryConstants.robloxOutfitPresets
+                                .map((hex) => GestureDetector(
+                                      onTap: () =>
+                                          setLocal(() => rbShirt = hex),
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          color: parseHexColor(hex),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: rbShirt == hex
+                                                ? Colors.black
+                                                : Colors.black26,
+                                            width: rbShirt == hex ? 2.5 : 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ))
+                                .toList(),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text('Pantalón / Piernas:',
+                              style: TextStyle(fontSize: 11.5)),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            children: StoryConstants.robloxOutfitPresets
+                                .map((hex) => GestureDetector(
+                                      onTap: () =>
+                                          setLocal(() => rbPants = hex),
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          color: parseHexColor(hex),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: rbPants == hex
+                                                ? Colors.black
+                                                : Colors.black26,
+                                            width: rbPants == hex ? 2.5 : 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ))
+                                .toList(),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: rbAccessory,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Cabeza / Pelo',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: StoryConstants.robloxAccessories.entries
+                                      .map((e) => DropdownMenuItem(
+                                            value: e.key,
+                                            child: Text(e.value,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 12)),
+                                          ))
+                                      .toList(),
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setLocal(() => rbAccessory = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: rbBackAcc,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Accesorio extra',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: StoryConstants
+                                      .robloxBackAccessories.entries
+                                      .map((e) => DropdownMenuItem(
+                                            value: e.key,
+                                            child: Text(e.value,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 12)),
+                                          ))
+                                      .toList(),
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setLocal(() => rbBackAcc = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: rbAssetCtrl,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Modelo 3D propio opcional (.blend / .glb)',
+                              hintText:
+                                  'Vacío = genera muñeco Roblox automático',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -653,6 +852,17 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
               ),
               FilledButton(
                 onPressed: () async {
+                  final next3d = <String, dynamic>{
+                    'skin_hex': rbSkin,
+                    'shirt_hex': rbShirt,
+                    'pants_hex': rbPants,
+                    'shoes_hex': '#0F172A',
+                    'accessory': rbAccessory,
+                    'accessory_hex': selectedColor,
+                    'back_accessory': rbBackAcc,
+                    if (rbAssetCtrl.text.trim().isNotEmpty)
+                      'asset_path': rbAssetCtrl.text.trim(),
+                  };
                   late String targetCharId;
                   if (existing == null) {
                     final created = widget.controller.addCharacter(
@@ -666,6 +876,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       personalityNotes: persCtrl.text,
                       mutableTraitsHint: mutableCtrl.text.trim(),
                       colorHex: selectedColor,
+                      blender3dConfig: next3d,
                     ));
                   } else {
                     targetCharId = existing.id;
@@ -679,6 +890,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       personalityNotes: persCtrl.text,
                       mutableTraitsHint: mutableCtrl.text.trim(),
                       colorHex: selectedColor,
+                      blender3dConfig: next3d,
                       clearReferenceImage:
                           removedExistingSheet && pendingSheetBytes == null,
                     ));
@@ -709,91 +921,142 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     final descCtrl =
         TextEditingController(text: existing?.visualDescription ?? '');
     final lightCtrl = TextEditingController(text: existing?.lightingMood ?? '');
+    final existing3d = existing?.blender3dConfig ?? const {};
+    String envPreset =
+        (existing3d['environment_preset'] ?? 'auto').toString();
+    if (!StoryConstants.robloxEnvironments.containsKey(envPreset)) {
+      envPreset = 'auto';
+    }
+    final envAssetCtrl = TextEditingController(
+      text: (existing3d['asset_path'] ?? '').toString(),
+    );
 
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Nuevo Escenario' : 'Editar Escenario'),
-        content: SingleChildScrollView(
-          child: SizedBox(
-            width: 480,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nombre del escenario / locación',
-                    border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title:
+              Text(existing == null ? 'Nuevo Escenario' : 'Editar Escenario'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre del escenario / locación',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: tagCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Tag / Token IA (opcional)',
-                    hintText: 'ej. @Set_AvenidaSector4',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: tagCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tag / Token IA (opcional)',
+                      hintText: 'ej. @Set_AvenidaSector4',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText:
-                        'Descripción visual fija (arquitectura, fondo, clima)',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Descripción visual fija (arquitectura, fondo, clima)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: lightCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Iluminación y atmósfera',
-                    hintText:
-                        'Ej. Atardecer nublado azulado con reflejos cálidos...',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: lightCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Iluminación y atmósfera',
+                      hintText:
+                          'Ej. Atardecer nublado azulado con reflejos cálidos...',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: envPreset,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mundo 3D Roblox (Blender)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: StoryConstants.robloxEnvironments.entries
+                        .map((e) => DropdownMenuItem(
+                              value: e.key,
+                              child: Text(e.value,
+                                  style: const TextStyle(fontSize: 12.5)),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setLocal(() => envPreset = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: envAssetCtrl,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Escenario .blend / .glb propio (opcional)',
+                      hintText: 'Vacío = construye el mundo Roblox automático',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (existing == null) {
-                final created = widget.controller.addLocation(
-                  name: nameCtrl.text,
-                  visualDescription: descCtrl.text,
-                  lightingMood: lightCtrl.text,
-                );
-                if (tagCtrl.text.trim().isNotEmpty) {
-                  widget.controller.updateLocation(
-                    created.copyWith(triggerTag: tagCtrl.text.trim()),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final next3d = <String, dynamic>{
+                  'environment_preset': envPreset,
+                  if (envAssetCtrl.text.trim().isNotEmpty)
+                    'asset_path': envAssetCtrl.text.trim(),
+                };
+                if (existing == null) {
+                  final created = widget.controller.addLocation(
+                    name: nameCtrl.text,
+                    visualDescription: descCtrl.text,
+                    lightingMood: lightCtrl.text,
                   );
+                  widget.controller.updateLocation(
+                    created.copyWith(
+                      triggerTag: tagCtrl.text.trim(),
+                      blender3dConfig: next3d,
+                    ),
+                  );
+                } else {
+                  widget.controller.updateLocation(existing.copyWith(
+                    name: nameCtrl.text.trim().isEmpty
+                        ? existing.name
+                        : nameCtrl.text.trim(),
+                    triggerTag: tagCtrl.text.trim(),
+                    visualDescription: descCtrl.text,
+                    lightingMood: lightCtrl.text,
+                    blender3dConfig: next3d,
+                  ));
                 }
-              } else {
-                widget.controller.updateLocation(existing.copyWith(
-                  name: nameCtrl.text.trim().isEmpty
-                      ? existing.name
-                      : nameCtrl.text.trim(),
-                  triggerTag: tagCtrl.text.trim(),
-                  visualDescription: descCtrl.text,
-                  lightingMood: lightCtrl.text,
-                ));
-              }
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
       ),
     );
   }

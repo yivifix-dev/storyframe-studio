@@ -3,6 +3,7 @@ import 'models/storyboard_models.dart';
 import 'services/supabase_sync_service.dart';
 import 'state/studio_controller.dart';
 import 'widgets/agents_control_view.dart';
+import 'widgets/blender_config_dialog.dart';
 import 'widgets/gemini_config_dialog.dart';
 import 'widgets/gemini_relay_banner.dart';
 import 'widgets/procedural_sketch_art.dart';
@@ -263,6 +264,34 @@ class StudioShell extends StatelessWidget {
               ],
             ),
             actions: [
+              // Blender 3D Roblox Engine Quick Config Button
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: OutlinedButton.icon(
+                  key: const Key('btn_topbar_blender_3d'),
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => BlenderConfigDialog(controller: controller),
+                  ),
+                  icon: Icon(
+                    Icons.view_in_ar_rounded,
+                    size: 16,
+                    color: controller.blenderConfig.isReady
+                        ? const Color(0xFF059669)
+                        : const Color(0xFFEA580C),
+                  ),
+                  label: Text(
+                    screenW >= 1080
+                        ? (controller.blenderConfig.isReady
+                            ? 'Blender OK'
+                            : 'Blender 3D')
+                        : '3D',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+
               // Gemini API Quick Config Button
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),

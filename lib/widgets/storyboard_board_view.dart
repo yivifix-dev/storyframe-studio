@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/storyboard_models.dart';
 import '../services/ai_prompt_assistant.dart';
 import '../state/studio_controller.dart';
+import 'blender_config_dialog.dart';
 import 'procedural_sketch_art.dart';
 import 'scene_script_ai_sheet.dart';
 import 'sketch_canvas_dialog.dart';
@@ -14,12 +15,50 @@ class StoryboardBoardView extends StatelessWidget {
 
   const StoryboardBoardView({super.key, required this.controller});
 
+  Future<void> _renderEpisodeVideo(BuildContext context) async {
+    if (!controller.blenderConfig.isReady) {
+      await showDialog(
+        context: context,
+        builder: (_) => BlenderConfigDialog(controller: controller),
+      );
+      if (!controller.blenderConfig.isReady) return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Renderizando episodio completo en Blender 3D (EEVEE)... Puedes ver el progreso en la barra.',
+        ),
+      ),
+    );
+    final res = await controller.renderEpisodeVideoWithBlender();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 7),
+        content: Text(
+          res.ok
+              ? '✅ Video MP4 del episodio guardado: ${res.outputFilePath}'
+              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+        ),
+        action: res.ok && res.outputFilePath != null
+            ? SnackBarAction(
+                label: 'Abrir carpeta',
+                onPressed: () => controller.blenderService
+                    .revealPathInExplorer(res.outputFilePath!),
+              )
+            : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final proj = controller.activeProject;
     final ep = controller.activeEpisode;
     final scenes = controller.visibleScenes;
     final cs = Theme.of(context).colorScheme;
+    final blenderBusy = controller.blenderService.isRenderingEpisode;
 
     return Column(
       children: [
@@ -62,6 +101,33 @@ class StoryboardBoardView extends StatelessWidget {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  // Render Full Episode Video in Blender
+                  FilledButton.icon(
+                    key: const Key('btn_board_render_episode_blender'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFEA580C),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: scenes.isEmpty || blenderBusy
+                        ? null
+                        : () => _renderEpisodeVideo(context),
+                    icon: blenderBusy
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.movie_creation_outlined, size: 16),
+                    label: Text(
+                      blenderBusy
+                          ? 'Renderizando MP4...'
+                          : 'Render Episodio MP4 (Blender)',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
                   // Grid columns selector
                   DropdownButton<int>(
                     value: ep.gridColumns.clamp(2, 4),
@@ -406,6 +472,83 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
     );
   }
 
+  Future<bool> _ensureBlenderReady() async {
+    if (widget.controller.blenderConfig.isReady) return true;
+    await showDialog(
+      context: context,
+      builder: (_) => BlenderConfigDialog(controller: widget.controller),
+    );
+    return widget.controller.blenderConfig.isReady;
+  }
+
+  Future<void> _renderBlenderPreview() async {
+    _flushContextEdit(immediateSave: true);
+    if (!await _ensureBlenderReady()) return;
+    final res =
+        await widget.controller.renderScenePreviewWithBlender(widget.scene.id);
+    if (!mounted) return;
+    final numStr = (widget.scene.position + 1).toString().padLeft(2, '0');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? '✅ Preview 3D de Escena #$numStr renderizado y cargado al Storyboard.'
+              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _renderBlenderVideoClip() async {
+    _flushContextEdit(immediateSave: true);
+    if (!await _ensureBlenderReady()) return;
+    if (!mounted) return;
+    final numStr = (widget.scene.position + 1).toString().padLeft(2, '0');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Renderizando clip MP4 de Escena #$numStr en Blender 3D...',
+        ),
+      ),
+    );
+    final res =
+        await widget.controller.renderSceneVideoWithBlender(widget.scene.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text(
+          res.ok
+              ? '✅ Clip MP4 de Escena #$numStr listo: ${res.outputFilePath}'
+              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+        ),
+        action: res.ok && res.outputFilePath != null
+            ? SnackBarAction(
+                label: 'Abrir carpeta',
+                onPressed: () => widget.controller.blenderService
+                    .revealPathInExplorer(res.outputFilePath!),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _openInBlenderGui() async {
+    _flushContextEdit(immediateSave: true);
+    if (!await _ensureBlenderReady()) return;
+    final res = await widget.controller.openSceneInBlenderGui(widget.scene.id);
+    if (!mounted) return;
+    if (!res.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'No se pudo abrir en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -647,6 +790,21 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
                                   label: 'Boceto',
                                   onTap: _openSketch,
                                 ),
+                                _frameActionBtn(
+                                  icon: widget.controller.blenderService
+                                          .isSceneRendering(scene.id)
+                                      ? Icons.hourglass_top_rounded
+                                      : Icons.view_in_ar_rounded,
+                                  label: widget.controller.blenderService
+                                          .isSceneRendering(scene.id)
+                                      ? '3D...'
+                                      : 'Render 3D',
+                                  color: const Color(0xDDEA580C),
+                                  onTap: widget.controller.blenderService
+                                          .isSceneRendering(scene.id)
+                                      ? () {}
+                                      : _renderBlenderPreview,
+                                ),
                               ],
                             ),
                             _frameActionBtn(
@@ -838,6 +996,34 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Renderizar clip MP4 en Blender 3D',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      onPressed: widget.controller.blenderService
+                              .isSceneRendering(scene.id)
+                          ? null
+                          : _renderBlenderVideoClip,
+                      icon: const Icon(
+                        Icons.video_camera_back_outlined,
+                        size: 17,
+                        color: Color(0xFFEA580C),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Abrir escena .blend en Blender',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      onPressed: widget.controller.blenderService
+                              .isSceneRendering(scene.id)
+                          ? null
+                          : _openInBlenderGui,
+                      icon: const Icon(Icons.view_in_ar_outlined, size: 17),
+                    ),
                     IconButton(
                       tooltip: 'Copiar Prompt de IMAGEN (Keyframe)',
                       visualDensity: VisualDensity.compact,

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/storyboard_models.dart';
 import '../services/ai_prompt_assistant.dart';
 import '../state/studio_controller.dart';
+import 'blender_config_dialog.dart';
 import 'gemini_config_dialog.dart';
 import 'procedural_sketch_art.dart';
 import 'sketch_canvas_dialog.dart';
@@ -594,6 +595,225 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                 ),
               ],
             ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // BLENDER 3D ROBLOX DIRECTOR & RENDER CARD
+          Builder(
+            builder: (context) {
+              final rb = scene.blender3dConfig;
+              final rawAction = (rb['action'] ?? 'auto').toString();
+              final actionVal = StoryConstants.robloxActions.containsKey(rawAction)
+                  ? rawAction
+                  : 'auto';
+              final rawExpr = (rb['expression'] ?? 'auto').toString();
+              final exprVal = StoryConstants.robloxExpressions.containsKey(rawExpr)
+                  ? rawExpr
+                  : 'auto';
+              final isRendering =
+                  widget.controller.blenderService.isSceneRendering(scene.id);
+
+              Future<bool> ensureBlender() async {
+                if (widget.controller.blenderConfig.isReady) return true;
+                await showDialog(
+                  context: context,
+                  builder: (_) =>
+                      BlenderConfigDialog(controller: widget.controller),
+                );
+                return widget.controller.blenderConfig.isReady;
+              }
+
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFEA580C).withValues(alpha: 0.30),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.view_in_ar_rounded,
+                            size: 18, color: Color(0xFFEA580C)),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'Motor Blender 3D Roblox (Acción, Expresión y Render)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        if (isRendering)
+                          const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: actionVal,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Animación / Pose 3D',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: StoryConstants.robloxActions.entries
+                                .map((e) => DropdownMenuItem(
+                                      value: e.key,
+                                      child: Text(e.value,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              const TextStyle(fontSize: 12)),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              _patchScene((s) => s.copyWith(
+                                    blender3dConfig: {
+                                      ...s.blender3dConfig,
+                                      'action': v,
+                                    },
+                                  ));
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: exprVal,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Expresión facial 3D',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: StoryConstants.robloxExpressions.entries
+                                .map((e) => DropdownMenuItem(
+                                      value: e.key,
+                                      child: Text(e.value,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              const TextStyle(fontSize: 12)),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              _patchScene((s) => s.copyWith(
+                                    blender3dConfig: {
+                                      ...s.blender3dConfig,
+                                      'expression': v,
+                                    },
+                                  ));
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFEA580C),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: isRendering
+                              ? null
+                              : () async {
+                                  _flushTextEdits(immediateSave: true);
+                                  if (!await ensureBlender()) return;
+                                  final res = await widget.controller
+                                      .renderScenePreviewWithBlender(scene.id);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        res.ok
+                                            ? '✅ Preview PNG renderizado en Blender y cargado al Keyframe.'
+                                            : '❌ Error en Blender: ${res.stderrText}',
+                                      ),
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.camera_alt_outlined, size: 15),
+                          label: const Text('Render Preview en Blender',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: isRendering
+                              ? null
+                              : () async {
+                                  _flushTextEdits(immediateSave: true);
+                                  if (!await ensureBlender()) return;
+                                  final res = await widget.controller
+                                      .renderSceneVideoWithBlender(scene.id);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      duration: const Duration(seconds: 6),
+                                      content: Text(
+                                        res.ok
+                                            ? '✅ Clip MP4 guardado: ${res.outputFilePath}'
+                                            : '❌ Error en Blender: ${res.stderrText}',
+                                      ),
+                                      action: res.ok &&
+                                              res.outputFilePath != null
+                                          ? SnackBarAction(
+                                              label: 'Abrir carpeta',
+                                              onPressed: () => widget
+                                                  .controller.blenderService
+                                                  .revealPathInExplorer(
+                                                      res.outputFilePath!),
+                                            )
+                                          : null,
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.movie_outlined, size: 15),
+                          label: const Text('Render Clip MP4',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: isRendering
+                              ? null
+                              : () async {
+                                  _flushTextEdits(immediateSave: true);
+                                  if (!await ensureBlender()) return;
+                                  await widget.controller
+                                      .openSceneInBlenderGui(scene.id);
+                                },
+                          icon: const Icon(Icons.open_in_new, size: 15),
+                          label: const Text('Abrir .blend',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 14),
@@ -1244,6 +1464,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
         styleTag.isNotEmpty ? 'Copiar Prompt Gemini ($styleTag)' : 'Copiar Prompt Gemini @Estilo',
       AiPromptFormat.imageKeyframe => 'Copiar Prompt de IMAGEN (Keyframe)',
       AiPromptFormat.aiAgentSpec => 'Copiar Paquete JSON para AGENTE IA',
+      AiPromptFormat.blender3dSpec => 'Copiar Especificación JSON para BLENDER 3D',
       AiPromptFormat.videoMotion => 'Copiar Prompt de VIDEO IA',
     };
 
@@ -1267,7 +1488,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Elige Gemini @Estilo para pegar directo en Gemini App con tu suscripción, o genera prompts de Keyframe, Video IA (I2V) y JSON.',
+            'Elige Gemini @Estilo para pegar directo en Gemini App con tu suscripción, o genera prompts de Keyframe, Video IA (I2V), JSON y Blender 3D.',
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
@@ -1342,7 +1563,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
 
           const SizedBox(height: 12),
 
-          // 4 Specialized AI Prompt Outputs
+          // Specialized AI & 3D Prompt Outputs
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1378,6 +1599,14 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                 selected: _promptFormat == AiPromptFormat.aiAgentSpec,
                 onSelected: (_) =>
                     setState(() => _promptFormat = AiPromptFormat.aiAgentSpec),
+              ),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label:
+                    const Text('Blender 3D', style: TextStyle(fontSize: 11.5)),
+                selected: _promptFormat == AiPromptFormat.blender3dSpec,
+                onSelected: (_) =>
+                    setState(() => _promptFormat = AiPromptFormat.blender3dSpec),
               ),
             ],
           ),

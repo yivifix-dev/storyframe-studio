@@ -8,6 +8,7 @@ import '../models/storyboard_models.dart';
 import '../services/agent_orchestrator.dart';
 import '../services/ai_prompt_assistant.dart';
 import '../services/audio_service.dart';
+import '../services/blender_render_service.dart';
 import '../services/clipboard_relay_service.dart';
 import '../services/gemini_service.dart';
 import '../services/seed_data.dart';
@@ -19,6 +20,7 @@ class StudioController extends ChangeNotifier {
   final SupabaseSyncService syncService = SupabaseSyncService();
   final StudioAudioService audioService = StudioAudioService();
   final GeminiService geminiService = GeminiService();
+  final BlenderRenderService blenderService = BlenderRenderService();
   late final AgentOrchestrator agents = AgentOrchestrator(geminiService);
   late final GeminiRelayController geminiRelay = GeminiRelayController(
     resolvePrompt: _resolveScenePromptForRelay,
@@ -39,6 +41,11 @@ class StudioController extends ChangeNotifier {
 
   StudioController() {
     agents.onSessionsChanged = _handleAgentSessionsChanged;
+    blenderService.addListener(_onBlenderChanged);
+  }
+
+  void _onBlenderChanged() {
+    if (!_isDisposed) notifyListeners();
   }
 
   List<StoryboardProject> _projects = [];
@@ -180,6 +187,7 @@ class StudioController extends ChangeNotifier {
     await Future.wait([
       syncService.loadConfig(),
       geminiService.loadConfig(),
+      blenderService.loadConfig(),
     ]);
     final local = await syncService.loadLocalProjects();
 
@@ -1544,6 +1552,111 @@ class StudioController extends ChangeNotifier {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // BLENDER 3D ROBLOX RENDER ACTIONS (DESKTOP)
+  // ---------------------------------------------------------------------------
+  BlenderConfig get blenderConfig => blenderService.config;
+
+  Future<BlenderExecResult> renderScenePreviewWithBlender(String sceneId) async {
+    _flushActiveEditors();
+    final ep = activeEpisode;
+    final scene = ep.scenes.where((s) => s.id == sceneId).firstOrNull;
+    if (scene == null) {
+      return const BlenderExecResult(
+        ok: false,
+        exitCode: -1,
+        stderrText: 'Escena no encontrada.',
+      );
+    }
+
+    final res = await blenderService.renderScenePreview(
+      project: activeProject,
+      episode: ep,
+      scene: scene,
+    );
+
+    if (res.ok && res.outputBytes != null && res.outputBytes!.isNotEmpty) {
+      await setSceneImageBytes(
+        scene.id,
+        res.outputBytes!,
+        extension: 'png',
+        contentType: 'image/png',
+      );
+    }
+    return res;
+  }
+
+  Future<int> renderAllMissingPreviewsWithBlender() async {
+    _flushActiveEditors();
+    final scenes = visibleScenes;
+    int rendered = 0;
+    for (final scene in scenes) {
+      final hasRealImg = scene.imageUrl != null &&
+          scene.imageUrl!.isNotEmpty &&
+          !scene.imageUrl!.startsWith('preset:');
+      if (hasRealImg) continue;
+      final res = await renderScenePreviewWithBlender(scene.id);
+      if (res.ok) {
+        rendered++;
+      } else {
+        break;
+      }
+    }
+    return rendered;
+  }
+
+  Future<BlenderExecResult> renderSceneVideoWithBlender(String sceneId) async {
+    _flushActiveEditors();
+    final ep = activeEpisode;
+    final scene = ep.scenes.where((s) => s.id == sceneId).firstOrNull;
+    if (scene == null) {
+      return const BlenderExecResult(
+        ok: false,
+        exitCode: -1,
+        stderrText: 'Escena no encontrada.',
+      );
+    }
+    return blenderService.renderSceneVideo(
+      project: activeProject,
+      episode: ep,
+      scene: scene,
+    );
+  }
+
+  Future<BlenderExecResult> renderEpisodeVideoWithBlender() async {
+    _flushActiveEditors();
+    return blenderService.renderEpisodeVideo(
+      project: activeProject,
+      episode: activeEpisode,
+    );
+  }
+
+  Future<BlenderExecResult> openSceneInBlenderGui(String sceneId) async {
+    _flushActiveEditors();
+    final ep = activeEpisode;
+    final scene = ep.scenes.where((s) => s.id == sceneId).firstOrNull;
+    if (scene == null) {
+      return const BlenderExecResult(
+        ok: false,
+        exitCode: -1,
+        stderrText: 'Escena no encontrada.',
+      );
+    }
+    return blenderService.openSceneInBlender(
+      project: activeProject,
+      episode: ep,
+      scene: scene,
+    );
+  }
+
+  String exportEpisodeBlenderManifestJson() {
+    _flushActiveEditors();
+    return blenderService.buildEpisodeManifestJson(
+      project: activeProject,
+      episode: activeEpisode,
+    );
+  }
+
   @override
   void dispose() {
     _isDisposed = true;
@@ -1551,6 +1664,8 @@ class StudioController extends ChangeNotifier {
     _autoSyncTimer?.cancel();
     _recordingTickTimer?.cancel();
     _editorFlushers.clear();
+    blenderService.removeListener(_onBlenderChanged);
+    blenderService.dispose();
     geminiRelay.dispose();
     agents.dispose();
     audioService.dispose();

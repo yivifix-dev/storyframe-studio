@@ -120,6 +120,8 @@ class StoryConstants {
   ];
 
   static const List<String> aiVideoTools = [
+    'Blender 3D Roblox (EEVEE)',
+    'Híbrido (Blender → Video IA)',
     'Veo 3 / Flow (I2V)',
     'Kling 2.x (Start→End)',
     'Runway Gen-4 (I2V)',
@@ -128,6 +130,86 @@ class StoryConstants {
     'Luma Ray / Keyframes',
     'Seedance / ComfyUI',
     'Agente IA Multi-Paso',
+  ];
+
+  static const Map<String, String> robloxAccessories = {
+    'none': 'Sin accesorio',
+    'hair_spiky': 'Cabello puntiagudo',
+    'hair_bob': 'Cabello corto / Bob',
+    'cap': 'Gorra',
+    'beanie': 'Gorro de invierno',
+    'crown': 'Corona dorada',
+    'wizard_hat': 'Sombrero de mago',
+    'helmet': 'Casco futurista',
+    'glasses': 'Gafas / Lentes',
+  };
+
+  static const Map<String, String> robloxBackAccessories = {
+    'none': 'Ninguno',
+    'backpack': 'Mochila',
+    'cape': 'Capa',
+    'scarf': 'Bufanda',
+  };
+
+  static const Map<String, String> robloxActions = {
+    'auto': 'Automático (según guión)',
+    'idle': 'Quieto / Respirando',
+    'walk': 'Caminar',
+    'run': 'Correr',
+    'talk': 'Hablar / Gesticular',
+    'scared': 'Asustado / Temblando',
+    'jump': 'Saltar',
+    'point': 'Señalar',
+    'celebrate': 'Celebrar',
+    'wave': 'Saludar',
+    'sit': 'Sentado',
+  };
+
+  static const Map<String, String> robloxExpressions = {
+    'auto': 'Automática (según guión)',
+    'happy': 'Feliz / Sonrisa clásica',
+    'talking': 'Hablando / Entusiasmado',
+    'surprised': 'Sorprendido',
+    'scared': 'Asustado / Pánico',
+    'determined': 'Serio / Decidido',
+    'angry': 'Enojado',
+    'sad': 'Triste / Preocupado',
+    'neutral': 'Neutral',
+  };
+
+  static const Map<String, String> robloxEnvironments = {
+    'auto': 'Automático (según descripción)',
+    'ice_city': 'Ciudad de Hielo',
+    'city_street': 'Ciudad Urbana Roblox',
+    'night_neon': 'Calle Nocturna / Neón',
+    'rooftop': 'Azotea / Torre Nocturna',
+    'park_forest': 'Parque / Bosque',
+    'interior_room': 'Interior / Habitación',
+    'balloon_city': 'Ciudad de Globos',
+    'studio_clean': 'Estudio Limpio (3 luces)',
+  };
+
+  static const List<String> robloxSkinPresets = [
+    '#F4C997',
+    '#E8B48A',
+    '#D8A175',
+    '#A8724B',
+    '#6B4226',
+    '#BAE6FD',
+    '#94A3B8',
+  ];
+
+  static const List<String> robloxOutfitPresets = [
+    '#2563EB',
+    '#DC2626',
+    '#10B981',
+    '#F59E0B',
+    '#7C3AED',
+    '#EC4899',
+    '#334155',
+    '#1E293B',
+    '#E2E8F0',
+    '#0F172A',
   ];
 
   static const List<String> paletteHexes = [
@@ -169,6 +251,22 @@ class StoryConstants {
   }
 }
 
+Map<String, dynamic> _parseJsonMap(dynamic raw) {
+  if (raw is Map<String, dynamic>) return Map<String, dynamic>.from(raw);
+  if (raw is Map) {
+    return raw.map((k, v) => MapEntry(k.toString(), v));
+  }
+  if (raw is String && raw.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {}
+  }
+  return const {};
+}
+
 class StoryCharacter {
   final String id;
   final String projectId;
@@ -180,6 +278,7 @@ class StoryCharacter {
   final String mutableTraitsHint; // Adaptabilidad / variaciones temporales permitidas por trama
   final String colorHex;
   final String? referenceImageUrl;
+  final Map<String, dynamic> blender3dConfig;
   final int sortOrder;
 
   const StoryCharacter({
@@ -193,6 +292,7 @@ class StoryCharacter {
     this.mutableTraitsHint = '',
     this.colorHex = '#2563EB',
     this.referenceImageUrl,
+    this.blender3dConfig = const {},
     this.sortOrder = 0,
   });
 
@@ -206,6 +306,7 @@ class StoryCharacter {
     String? colorHex,
     String? referenceImageUrl,
     bool clearReferenceImage = false,
+    Map<String, dynamic>? blender3dConfig,
     int? sortOrder,
   }) {
     return StoryCharacter(
@@ -220,6 +321,7 @@ class StoryCharacter {
       colorHex: colorHex ?? this.colorHex,
       referenceImageUrl:
           clearReferenceImage ? null : (referenceImageUrl ?? this.referenceImageUrl),
+      blender3dConfig: blender3dConfig ?? this.blender3dConfig,
       sortOrder: sortOrder ?? this.sortOrder,
     );
   }
@@ -238,6 +340,11 @@ class StoryCharacter {
         'sort_order': sortOrder,
       };
 
+  Map<String, dynamic> toLocalMap() => {
+        ...toMap(),
+        if (blender3dConfig.isNotEmpty) 'blender_3d_config': blender3dConfig,
+      };
+
   factory StoryCharacter.fromMap(Map<String, dynamic> map) => StoryCharacter(
         id: map['id'] as String,
         projectId: map['project_id'] as String,
@@ -249,6 +356,7 @@ class StoryCharacter {
         mutableTraitsHint: (map['mutable_traits_hint'] ?? '') as String,
         colorHex: (map['color_hex'] ?? '#2563EB') as String,
         referenceImageUrl: map['reference_image_url'] as String?,
+        blender3dConfig: _parseJsonMap(map['blender_3d_config']),
         sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
       );
 }
@@ -261,6 +369,7 @@ class StoryLocation {
   final String visualDescription;
   final String lightingMood;
   final String? referenceImageUrl;
+  final Map<String, dynamic> blender3dConfig;
   final int sortOrder;
 
   const StoryLocation({
@@ -271,6 +380,7 @@ class StoryLocation {
     this.visualDescription = '',
     this.lightingMood = '',
     this.referenceImageUrl,
+    this.blender3dConfig = const {},
     this.sortOrder = 0,
   });
 
@@ -281,6 +391,7 @@ class StoryLocation {
     String? lightingMood,
     String? referenceImageUrl,
     bool clearReferenceImage = false,
+    Map<String, dynamic>? blender3dConfig,
     int? sortOrder,
   }) {
     return StoryLocation(
@@ -292,6 +403,7 @@ class StoryLocation {
       lightingMood: lightingMood ?? this.lightingMood,
       referenceImageUrl:
           clearReferenceImage ? null : (referenceImageUrl ?? this.referenceImageUrl),
+      blender3dConfig: blender3dConfig ?? this.blender3dConfig,
       sortOrder: sortOrder ?? this.sortOrder,
     );
   }
@@ -307,6 +419,11 @@ class StoryLocation {
         'sort_order': sortOrder,
       };
 
+  Map<String, dynamic> toLocalMap() => {
+        ...toMap(),
+        if (blender3dConfig.isNotEmpty) 'blender_3d_config': blender3dConfig,
+      };
+
   factory StoryLocation.fromMap(Map<String, dynamic> map) => StoryLocation(
         id: map['id'] as String,
         projectId: map['project_id'] as String,
@@ -315,6 +432,7 @@ class StoryLocation {
         visualDescription: (map['visual_description'] ?? '') as String,
         lightingMood: (map['lighting_mood'] ?? '') as String,
         referenceImageUrl: map['reference_image_url'] as String?,
+        blender3dConfig: _parseJsonMap(map['blender_3d_config']),
         sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
       );
 }
@@ -475,6 +593,7 @@ class StoryScene {
   final List<String> characterIds;
   final List<String> propIds;
   final List<SceneAudioTrack> audioTracks;
+  final Map<String, dynamic> blender3dConfig;
 
   const StoryScene({
     required this.id,
@@ -509,6 +628,7 @@ class StoryScene {
     this.characterIds = const [],
     this.propIds = const [],
     this.audioTracks = const [],
+    this.blender3dConfig = const {},
   });
 
   StoryScene copyWith({
@@ -547,6 +667,7 @@ class StoryScene {
     List<String>? characterIds,
     List<String>? propIds,
     List<SceneAudioTrack>? audioTracks,
+    Map<String, dynamic>? blender3dConfig,
   }) {
     return StoryScene(
       id: id,
@@ -582,6 +703,7 @@ class StoryScene {
       characterIds: characterIds ?? this.characterIds,
       propIds: propIds ?? this.propIds,
       audioTracks: audioTracks ?? this.audioTracks,
+      blender3dConfig: blender3dConfig ?? this.blender3dConfig,
     );
   }
 
@@ -622,6 +744,7 @@ class StoryScene {
   Map<String, dynamic> toLocalMap() => {
         ...toSupabaseRow(),
         'audio_tracks': audioTracks.map((t) => t.toMap()).toList(),
+        if (blender3dConfig.isNotEmpty) 'blender_3d_config': blender3dConfig,
       };
 
   factory StoryScene.fromMap(
@@ -683,6 +806,7 @@ class StoryScene {
       characterIds: parseStringList(map['character_ids']),
       propIds: parseStringList(map['prop_ids']),
       audioTracks: parsedTracks,
+      blender3dConfig: _parseJsonMap(map['blender_3d_config']),
     );
   }
 }
@@ -1582,8 +1706,8 @@ class StoryboardProject {
 
   Map<String, dynamic> toLocalMap() => {
         ...toSupabaseRow(),
-        'characters': characters.map((c) => c.toMap()).toList(),
-        'locations': locations.map((l) => l.toMap()).toList(),
+        'characters': characters.map((c) => c.toLocalMap()).toList(),
+        'locations': locations.map((l) => l.toLocalMap()).toList(),
         'props': props.map((p) => p.toMap()).toList(),
         'episodes': episodes.map((e) => e.toLocalMap()).toList(),
       };

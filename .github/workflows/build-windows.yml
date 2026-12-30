@@ -40,6 +40,7 @@ jobs:
         shell: pwsh
         run: |
           $releaseDir = "build/windows/x64/runner/Release"
+          Copy-Item "blender_engine/instalar_blender_windows.bat" -Destination "$releaseDir/instalar_blender_windows.bat" -Force
           $outDir = "dist"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           $zipPath = "$outDir/StoryFrame-Studio-Windows-x64.zip"
@@ -55,25 +56,26 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.10.0
-          name: StoryFrame Studio v1.10.0 (Windows x64)
+          tag_name: v1.11.0
+          name: StoryFrame Studio v1.11.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.10.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.11.0 — Escritorio Windows (x64)
 
-            Novedades en v1.10.0 (**Cola Rápida Gemini App — Copiar y Pegar Automático a $0 con tu suscripción AI Pro**):
-            - **Escucha automática del portapapeles (`Cola Rápida Gemini`)**:
-              - Inicia la cola desde **Prompts IA → `Cola Rápida Gemini (Auto Copiar/Pegar)`** o desde **Agente 5 → `Cola Rápida Gemini App ($0)`**.
-              - La app copia automáticamente el prompt con tu **`@Estilo`** de la Escena #1 y abre **Gemini Web**.
-              - Al hacer **clic derecho → "Copiar imagen"** sobre el resultado de Nano Banana en Gemini, StoryFrame Studio **detecta la imagen al instante**, la pega automáticamente en la escena correspondiente, avanza a la **siguiente escena** y **copia el siguiente prompt al portapapeles sin que tengas que cambiar de ventana ni descargar archivos**.
-            - **Barra global en vivo (`Cola Gemini App`)**:
-              - Visible desde cualquier pestaña (**Lámina**, **Tablero**, **Prompts IA**, **Agentes IA**) con progreso en vivo, interruptor **`Auto-pegar ON/OFF`**, **`Pegar imagen ahora`**, **`Re-copiar prompt`**, **`Saltar`** y **`Detener`**.
-            - **Pegar imagen en 1 clic en toda la app**:
-              - Botón **`Pegar imagen`** agregado en cada escena de **Prompts IA**, en cada fila del **Agente 5** y en el **Editor de Escena** (tanto para **Frame Inicial** como **Frame Final**). Soporta tanto imágenes copiadas del navegador como archivos `.png`/`.jpg`/`.webp` copiados con `Ctrl+C`.
+            Novedades en v1.11.0 (**Motor Blender 3D estilo Roblox integrado — Previews PNG y Videos MP4 locales a $0**):
+            - **Instalador 1-clic de Blender para Windows**:
+              - Botón **`Blender 3D`** en la barra superior con **auto-detección de `blender.exe`**, instalación directa con **`winget`** y script **`instalar_blender_windows.bat`** incluido junto al `.exe`.
+            - **Render Preview en Blender desde el Storyboard (`Render 3D`)**:
+              - Pulsa **`Render 3D`** en cualquier viñeta para generar el keyframe PNG en segundos con Blender EEVEE y cargarlo automáticamente al Storyboard.
+            - **Render de Video MP4 por Escena y Episodio Completo**:
+              - Botón **`Render Episodio MP4 (Blender)`** en el Tablero y render por clip en cada escena, ensamblando las escenas y pistas de audio mediante el Video Sequence Editor (VSE) de Blender.
+              - Botón **`Abrir .blend`** para abrir cualquier escena generada directamente en la interfaz de Blender.
+            - **Personajes y Mundos modulares estilo Roblox**:
+              - Selector de **Apariencia 3D Roblox** en la Biblia (piel, camisa, pantalón, accesorios de cabeza/espalda o `.blend`/`.glb` propios), **8 mundos 3D** (`Ciudad de Hielo`, `Ciudad Urbana`, `Calle Nocturna / Neón`, `Azotea`, `Parque / Bosque`, `Interior`, `Ciudad de Globos`, `Estudio Limpio`), y selector de **Animación / Expresión facial** por escena.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.
             2. Descomprime toda la carpeta (mantén los archivos `.dll` y la carpeta `data/` junto al `.exe`).
-            3. Ejecuta **`storyframe_studio.exe`**.
+            3. Ejecuta **`storyframe_studio.exe`** (y usa **`Blender 3D` → `Instalar Blender en Windows`** o `instalar_blender_windows.bat` si aún no tienes Blender).
           files: |
             dist/StoryFrame-Studio-Windows-x64.zip
