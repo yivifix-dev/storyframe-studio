@@ -50,6 +50,43 @@ class _ScriptAiViewState extends State<ScriptAiView> {
     );
   }
 
+  Future<void> _pasteClipboardToScene(
+    BuildContext context,
+    StoryScene scene,
+    String numStr,
+  ) async {
+    final ok = await widget.controller.pasteClipboardImageToScene(scene.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? '✅ Imagen pegada del portapapeles en Escena #$numStr.'
+              : 'No se detectó una imagen en el portapapeles. En Gemini haz clic derecho → "Copiar imagen" y pulsa aquí.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startRelayQueue(
+    BuildContext context, {
+    String? startFromSceneId,
+  }) async {
+    final count = await widget.controller.startGeminiAppRelayQueue(
+      onlyMissing: startFromSceneId == null,
+      startFromSceneId: startFromSceneId,
+      openGeminiWeb: true,
+    );
+    if (!context.mounted) return;
+    if (count == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No hay escenas disponibles para iniciar la cola.'),
+        ),
+      );
+    }
+  }
+
   void _copyFullEpisodePrompts(BuildContext context) {
     final proj = widget.controller.activeProject;
     final ep = widget.controller.activeEpisode;
@@ -114,8 +151,8 @@ class _ScriptAiViewState extends State<ScriptAiView> {
                   ),
                   Text(
                     styleTag.isNotEmpty
-                        ? 'Estilo Gemini App activo: $styleTag · Elige Gemini @Estilo para pegar directo con tu suscripción, o cambia entre Imagen IA, Video IA y JSON.'
-                        : 'Cambia entre Gemini @Estilo (pegar directo en Gemini App), Imagen IA, Video IA y Paquete JSON.',
+                        ? 'Estilo Gemini App activo: $styleTag · Activa la Cola Rápida para copiar prompts y pegar imágenes en automático desde tu suscripción AI Pro.'
+                        : 'Activa la Cola Rápida Gemini App (auto copiar/pegar) o cambia entre Imagen IA, Video IA y JSON.',
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
                 ],
@@ -158,6 +195,17 @@ class _ScriptAiViewState extends State<ScriptAiView> {
                   ),
                   const SizedBox(width: 4),
                   FilledButton.icon(
+                    key: const Key('btn_start_gemini_relay_queue'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                    ),
+                    onPressed: scenes.isEmpty
+                        ? null
+                        : () => _startRelayQueue(context),
+                    icon: const Icon(Icons.bolt_rounded, size: 17),
+                    label: const Text('Cola Rápida Gemini (Auto Copiar/Pegar)'),
+                  ),
+                  FilledButton.tonalIcon(
                     onPressed:
                         scenes.isEmpty ? null : () => _copyFullEpisodePrompts(context),
                     icon: const Icon(Icons.copy_all, size: 17),
@@ -393,6 +441,30 @@ class _ScriptAiViewState extends State<ScriptAiView> {
                                                 ? 'Copiar y abrir Gemini ($styleTag)'
                                                 : 'Copiar y abrir Gemini',
                                           ),
+                                        ),
+                                        FilledButton.tonalIcon(
+                                          key: Key('btn_paste_clipboard_scene_$idx'),
+                                          onPressed: () => _pasteClipboardToScene(
+                                            context,
+                                            scene,
+                                            numStr,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.content_paste_go,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Pegar imagen'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: () => _startRelayQueue(
+                                            context,
+                                            startFromSceneId: scene.id,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.bolt_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Cola desde aquí'),
                                         ),
                                         OutlinedButton.icon(
                                           onPressed: () => showDialog(

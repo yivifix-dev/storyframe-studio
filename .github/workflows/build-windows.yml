@@ -55,22 +55,21 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.0
-          name: StoryFrame Studio v1.9.0 (Windows x64)
+          tag_name: v1.10.0
+          name: StoryFrame Studio v1.10.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.9.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.10.0 — Escritorio Windows (x64)
 
-            Novedades en v1.9.0 (**Centro Multi-API IA + Enrutamiento Individual por Agente + Gemini Paga / Nano Banana**):
-            - **Múltiples APIs de IA vinculadas simultáneamente** (todas guardadas **solo localmente en tu PC**):
-              - Vincula varias cuentas/claves de **Google Gemini** (por ejemplo, tu clave **Gratis** para ideas/guiones + tu clave **Paga con facturación** para **Nano Banana**).
-              - Soporte adicional para **OpenAI / OpenRouter / DeepSeek / Groq** (endpoints compatibles OpenAI) y **Anthropic Claude**.
-              - Botón rápido **`+ Gemini Paga (Nano Banana)`** que crea el perfil y lo asigna automáticamente al **Agente 5 (Artista Keyframes)**.
-            - **Enrutamiento individual por Agente (1–5)**:
-              - En **APIs IA → Rutas por Agente (1–5)** elige exactamente qué **perfil API** y qué **modelo** usa cada agente (*Ideador*, *Crítico*, *Guionista*, *Director Storyboard* y *Artista Keyframes*).
-              - Descubrimiento en vivo mejorado (`Probar y detectar modelos`) que ahora detecta modelos **`gemini`**, **`nano-banana`** e **`imagen`** disponibles en tu clave paga.
-              - Cada tarjeta de agente y el Monitor en Vivo muestran exactamente qué perfil API y modelo ejecutó cada paso.
-            - **Migración 100% automática**: tu API Key anterior se migra automáticamente al perfil *Gemini Principal* sin perder nada.
+            Novedades en v1.10.0 (**Cola Rápida Gemini App — Copiar y Pegar Automático a $0 con tu suscripción AI Pro**):
+            - **Escucha automática del portapapeles (`Cola Rápida Gemini`)**:
+              - Inicia la cola desde **Prompts IA → `Cola Rápida Gemini (Auto Copiar/Pegar)`** o desde **Agente 5 → `Cola Rápida Gemini App ($0)`**.
+              - La app copia automáticamente el prompt con tu **`@Estilo`** de la Escena #1 y abre **Gemini Web**.
+              - Al hacer **clic derecho → "Copiar imagen"** sobre el resultado de Nano Banana en Gemini, StoryFrame Studio **detecta la imagen al instante**, la pega automáticamente en la escena correspondiente, avanza a la **siguiente escena** y **copia el siguiente prompt al portapapeles sin que tengas que cambiar de ventana ni descargar archivos**.
+            - **Barra global en vivo (`Cola Gemini App`)**:
+              - Visible desde cualquier pestaña (**Lámina**, **Tablero**, **Prompts IA**, **Agentes IA**) con progreso en vivo, interruptor **`Auto-pegar ON/OFF`**, **`Pegar imagen ahora`**, **`Re-copiar prompt`**, **`Saltar`** y **`Detener`**.
+            - **Pegar imagen en 1 clic en toda la app**:
+              - Botón **`Pegar imagen`** agregado en cada escena de **Prompts IA**, en cada fila del **Agente 5** y en el **Editor de Escena** (tanto para **Frame Inicial** como **Frame Final**). Soporta tanto imágenes copiadas del navegador como archivos `.png`/`.jpg`/`.webp` copiados con `Ctrl+C`.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

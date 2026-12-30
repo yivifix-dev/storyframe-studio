@@ -4,6 +4,7 @@ import 'services/supabase_sync_service.dart';
 import 'state/studio_controller.dart';
 import 'widgets/agents_control_view.dart';
 import 'widgets/gemini_config_dialog.dart';
+import 'widgets/gemini_relay_banner.dart';
 import 'widgets/procedural_sketch_art.dart';
 import 'widgets/project_bible_view.dart';
 import 'widgets/script_ai_view.dart';
@@ -476,7 +477,14 @@ class StudioShell extends StatelessWidget {
                           ),
                         ),
                 ),
-              Expanded(child: _buildActiveView()),
+              Expanded(
+                child: Column(
+                  children: [
+                    GeminiRelayStatusBar(controller: controller),
+                    Expanded(child: _buildActiveView()),
+                  ],
+                ),
+              ),
               if (showRightRail)
                 SizedBox(
                   width: 280,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +7,7 @@ import 'package:storyframe_studio/main.dart';
 import 'package:storyframe_studio/models/agent_models.dart';
 import 'package:storyframe_studio/models/storyboard_models.dart';
 import 'package:storyframe_studio/services/ai_prompt_assistant.dart';
+import 'package:storyframe_studio/services/clipboard_relay_service.dart';
 import 'package:storyframe_studio/services/gemini_service.dart';
 import 'package:storyframe_studio/services/seed_data.dart';
 import 'package:storyframe_studio/state/studio_controller.dart';
@@ -13,6 +15,15 @@ import 'package:storyframe_studio/state/studio_controller.dart';
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    ClipboardImageHelper.readImageOverride = null;
+    ClipboardImageHelper.writeTextOverride = null;
+    ClipboardImageHelper.launchUrlOverride = null;
+  });
+
+  tearDown(() {
+    ClipboardImageHelper.readImageOverride = null;
+    ClipboardImageHelper.writeTextOverride = null;
+    ClipboardImageHelper.launchUrlOverride = null;
   });
 
   test('AiPromptAssistant generates Image Keyframe, Video Motion, and AI Agent JSON prompts', () {
@@ -219,7 +230,11 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
-    // Verify Prompts IA is accessible as its own separate tab with Gemini @Estilo controls
+    // Verify Prompts IA is accessible as its own separate tab with Gemini @Estilo + Auto Copy/Paste Relay controls
+    ClipboardImageHelper.readImageOverride = () async => null;
+    ClipboardImageHelper.writeTextOverride = (_) async {};
+    ClipboardImageHelper.launchUrlOverride = (_) async => true;
+
     final promptsTab = find.text('Prompts IA');
     await tester.ensureVisible(promptsTab);
     await tester.pumpAndSettle();
@@ -227,6 +242,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chip_format_gemini_style')), findsOneWidget);
     expect(find.byKey(const Key('btn_copy_open_gemini_app_0')), findsOneWidget);
+    expect(find.byKey(const Key('btn_paste_clipboard_scene_0')), findsOneWidget);
+    expect(find.byKey(const Key('btn_start_gemini_relay_queue')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_start_gemini_relay_queue')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('banner_gemini_relay_status')), findsOneWidget);
+    expect(find.byKey(const Key('btn_relay_paste_now')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_relay_stop')));
+    await tester.pumpAndSettle();
   });
 
   test('AiAgentSession persists proposals, seed prompt, and multiple sessions across restarts', () async {
@@ -499,5 +523,88 @@ void main() {
       reloaded.stageRouteSummary(AgentStageId.keyframeArtist),
       equals('Gemini Paga (Nano Banana) · gemini-nano-banana-3'),
     );
+  });
+
+  test('GeminiRelayController auto-captures clipboard images, prevents duplicates, and auto-copies next prompt', () async {
+    final ctrl = StudioController();
+    await ctrl.initialize();
+    ctrl.updateActiveProject(
+      ctrl.activeProject.copyWith(geminiStyleHandle: '@bloques_mate_soyvoly'),
+    );
+
+    final scenes = List<StoryScene>.from(ctrl.visibleScenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final firstTwo = scenes.take(2).toList();
+    expect(firstTwo.length, equals(2));
+
+    // Pre-existing stale image already in clipboard before starting queue
+    final staleBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 1, 1]);
+    final img1Bytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 10, 20, 30, 40]);
+    final img2Bytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 50, 60, 70, 80]);
+
+    ClipboardImageData? fakeClipboardImage = ClipboardImageData(
+      bytes: staleBytes,
+      extension: 'png',
+      mimeType: 'image/png',
+      fingerprint: ClipboardImageHelper.computeFingerprint(staleBytes),
+    );
+    final copiedPrompts = <String>[];
+    final openedUrls = <Uri>[];
+
+    ClipboardImageHelper.readImageOverride = () async => fakeClipboardImage;
+    ClipboardImageHelper.writeTextOverride = (t) async => copiedPrompts.add(t);
+    ClipboardImageHelper.launchUrlOverride = (u) async {
+      openedUrls.add(u);
+      return true;
+    };
+
+    await ctrl.geminiRelay.startQueue(
+      sceneIds: firstTwo.map((s) => s.id).toList(),
+      openGeminiWeb: true,
+    );
+
+    expect(ctrl.geminiRelay.isActive, isTrue);
+    expect(openedUrls.length, equals(1));
+    expect(copiedPrompts.length, equals(1));
+    expect(copiedPrompts.first.startsWith('@bloques_mate_soyvoly '), isTrue);
+
+    // Polling with stale clipboard image must NOT capture anything
+    expect(await ctrl.geminiRelay.checkClipboardNow(), isFalse);
+    expect(ctrl.geminiRelay.completedCount, equals(0));
+
+    // User right-clicks -> "Copy image" on Gemini result #1
+    fakeClipboardImage = ClipboardImageData(
+      bytes: img1Bytes,
+      extension: 'png',
+      mimeType: 'image/png',
+      fingerprint: ClipboardImageHelper.computeFingerprint(img1Bytes),
+    );
+    expect(await ctrl.geminiRelay.checkClipboardNow(), isTrue);
+    expect(ctrl.geminiRelay.completedCount, equals(1));
+    expect(ctrl.geminiRelay.currentSceneId, equals(firstTwo[1].id));
+    // Scene #2 prompt must have been copied automatically
+    expect(copiedPrompts.length, equals(2));
+    expect(copiedPrompts[1], isNot(equals(copiedPrompts[0])));
+    final updatedScene1 = ctrl.activeEpisode.scenes.firstWhere((s) => s.id == firstTwo[0].id);
+    expect(updatedScene1.imageUrl, startsWith('data:image/png;base64,'));
+
+    // Re-polling while same image #1 is still in clipboard must NOT double-capture into Scene #2
+    expect(await ctrl.geminiRelay.checkClipboardNow(), isFalse);
+    expect(ctrl.geminiRelay.completedCount, equals(1));
+
+    // User right-clicks -> "Copy image" on Gemini result #2
+    fakeClipboardImage = ClipboardImageData(
+      bytes: img2Bytes,
+      extension: 'jpg',
+      mimeType: 'image/jpeg',
+      fingerprint: ClipboardImageHelper.computeFingerprint(img2Bytes),
+    );
+    expect(await ctrl.geminiRelay.checkClipboardNow(), isTrue);
+    expect(ctrl.geminiRelay.completedCount, equals(2));
+    expect(ctrl.geminiRelay.isActive, isFalse);
+    final updatedScene2 = ctrl.activeEpisode.scenes.firstWhere((s) => s.id == firstTwo[1].id);
+    expect(updatedScene2.imageUrl, startsWith('data:image/jpeg;base64,'));
+
+    ctrl.dispose();
   });
 }

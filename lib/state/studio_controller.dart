@@ -6,7 +6,9 @@ import 'package:uuid/uuid.dart';
 import '../models/agent_models.dart';
 import '../models/storyboard_models.dart';
 import '../services/agent_orchestrator.dart';
+import '../services/ai_prompt_assistant.dart';
 import '../services/audio_service.dart';
+import '../services/clipboard_relay_service.dart';
 import '../services/gemini_service.dart';
 import '../services/seed_data.dart';
 import '../services/supabase_sync_service.dart';
@@ -18,6 +20,21 @@ class StudioController extends ChangeNotifier {
   final StudioAudioService audioService = StudioAudioService();
   final GeminiService geminiService = GeminiService();
   late final AgentOrchestrator agents = AgentOrchestrator(geminiService);
+  late final GeminiRelayController geminiRelay = GeminiRelayController(
+    resolvePrompt: _resolveScenePromptForRelay,
+    saveSceneImage: (
+      sceneId,
+      bytes, {
+      required extension,
+      required contentType,
+    }) =>
+        setSceneImageBytes(
+      sceneId,
+      bytes,
+      extension: extension,
+      contentType: contentType,
+    ),
+  );
   final Uuid _uuid = const Uuid();
 
   StudioController() {
@@ -242,6 +259,7 @@ class StudioController extends ChangeNotifier {
   }
 
   void selectProject(String projectId) {
+    if (geminiRelay.isActive) geminiRelay.stopQueue();
     _flushActiveEditors();
     flushPendingLocalSave();
     _activeProjectId = projectId;
@@ -255,6 +273,7 @@ class StudioController extends ChangeNotifier {
   }
 
   void selectEpisode(String episodeId) {
+    if (geminiRelay.isActive) geminiRelay.stopQueue();
     _flushActiveEditors();
     flushPendingLocalSave();
     _activeEpisodeId = episodeId;
@@ -724,6 +743,96 @@ class StudioController extends ChangeNotifier {
       contentType: contentType,
     );
     updateScene(ep.scenes[idx].copyWith(endFrameImageUrl: url));
+  }
+
+  ({String prompt, String sceneLabel, String geminiUrl})?
+      _resolveScenePromptForRelay(String sceneId) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    StoryScene? scene;
+    for (final s in ep.scenes) {
+      if (s.id == sceneId) {
+        scene = s;
+        break;
+      }
+    }
+    if (scene == null) return null;
+    final prev = getPreviousScene(scene);
+    final prompt = AiPromptAssistant.buildMasterPrompt(
+      project: proj,
+      episode: ep,
+      scene: scene,
+      previousScene: prev,
+      format: AiPromptFormat.geminiStyleApp,
+    );
+    final numStr = (scene.position + 1).toString().padLeft(2, '0');
+    return (
+      prompt: prompt,
+      sceneLabel: 'Escena #$numStr · ${scene.title}',
+      geminiUrl: proj.resolvedGeminiStyleUrl,
+    );
+  }
+
+  /// Reads an image (bitmap or copied image file) directly from the OS clipboard
+  /// and saves it to [sceneId] as Start Frame or End Frame.
+  Future<bool> pasteClipboardImageToScene(
+    String sceneId, {
+    bool isEndFrame = false,
+  }) async {
+    final img = await ClipboardImageHelper.readImage();
+    if (img == null || img.bytes.isEmpty) return false;
+    if (isEndFrame) {
+      await setSceneEndFrameBytes(
+        sceneId,
+        img.bytes,
+        extension: img.extension,
+        contentType: img.mimeType,
+      );
+    } else {
+      await setSceneImageBytes(
+        sceneId,
+        img.bytes,
+        extension: img.extension,
+        contentType: img.mimeType,
+      );
+    }
+    return true;
+  }
+
+  /// Starts the automated Copy/Paste Relay Queue for Gemini App (@Estilo) subscription ($0 API cost).
+  /// When [startFromSceneId] is provided, queues from that scene onward.
+  /// When [onlyMissing] is true (and [startFromSceneId] is null), queues only scenes without a custom keyframe;
+  /// if all scenes already have one, falls back to all visible scenes in order.
+  Future<int> startGeminiAppRelayQueue({
+    bool onlyMissing = true,
+    String? startFromSceneId,
+    bool openGeminiWeb = true,
+  }) async {
+    final ordered = List<StoryScene>.from(visibleScenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    if (ordered.isEmpty) return 0;
+
+    List<StoryScene> queue;
+    if (startFromSceneId != null) {
+      final idx = ordered.indexWhere((s) => s.id == startFromSceneId);
+      queue = idx >= 0 ? ordered.sublist(idx) : ordered;
+    } else if (onlyMissing) {
+      final missing = ordered
+          .where((s) =>
+              s.imageUrl == null ||
+              s.imageUrl!.isEmpty ||
+              s.imageUrl!.startsWith('preset:'))
+          .toList();
+      queue = missing.isNotEmpty ? missing : ordered;
+    } else {
+      queue = ordered;
+    }
+
+    await geminiRelay.startQueue(
+      sceneIds: queue.map((s) => s.id).toList(),
+      openGeminiWeb: openGeminiWeb,
+    );
+    return queue.length;
   }
 
   Future<void> setCharacterRefImageBytes(
@@ -1442,6 +1551,7 @@ class StudioController extends ChangeNotifier {
     _autoSyncTimer?.cancel();
     _recordingTickTimer?.cancel();
     _editorFlushers.clear();
+    geminiRelay.dispose();
     agents.dispose();
     audioService.dispose();
     super.dispose();

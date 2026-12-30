@@ -1308,7 +1308,20 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                   ? null
                   : _runAgent5MissingBatch,
               icon: const Icon(Icons.auto_awesome, size: 17),
-              label: Text('Generar $missingCount Keyframe(s) faltantes'),
+              label: Text('Generar $missingCount Keyframe(s) vía API'),
+            ),
+            FilledButton.tonalIcon(
+              key: const Key('btn_agent5_gemini_relay'),
+              onPressed: scenes.isEmpty
+                  ? null
+                  : () async {
+                      await widget.controller.startGeminiAppRelayQueue(
+                        onlyMissing: true,
+                        openGeminiWeb: true,
+                      );
+                    },
+              icon: const Icon(Icons.bolt_rounded, size: 17),
+              label: const Text('Cola Rápida Gemini App (\$0 · Auto Copiar/Pegar)'),
             ),
             OutlinedButton.icon(
               onPressed: () => widget.controller.setTab(StudioTab.sheet),
@@ -1392,7 +1405,26 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Pegar imagen del portapapeles en #$numStr',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final ok = await widget.controller
+                          .pasteClipboardImageToScene(sc.id);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? '✅ Imagen pegada en Escena #$numStr.'
+                                : 'No hay imagen en el portapapeles. En Gemini haz clic derecho → "Copiar imagen".',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.content_paste_go, size: 18),
+                  ),
                   FilledButton.tonalIcon(
                     onPressed: agents.isAnyRunning
                         ? null

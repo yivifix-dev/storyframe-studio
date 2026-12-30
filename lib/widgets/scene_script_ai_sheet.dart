@@ -168,6 +168,28 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     }
   }
 
+  Future<void> _pasteImageFromClipboard(
+    StoryScene scene, {
+    bool isEndFrame = false,
+  }) async {
+    final ok = await widget.controller.pasteClipboardImageToScene(
+      scene.id,
+      isEndFrame: isEndFrame,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (isEndFrame
+                  ? '✅ Frame Final pegado desde el portapapeles.'
+                  : '✅ Keyframe pegado desde el portapapeles.')
+              : 'No se encontró ninguna imagen en el portapapeles. Haz clic derecho → "Copiar imagen" en Gemini primero.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickAudio(StoryScene scene) async {
     final files = await FilePicker.pickFiles(type: FileType.audio);
     if (files.isEmpty) return;
@@ -444,6 +466,19 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                                 label: const Text('Subir Keyframe',
                                     style: TextStyle(fontSize: 12)),
                               ),
+                              FilledButton.tonalIcon(
+                                key: const Key('btn_paste_start_frame'),
+                                style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact),
+                                onPressed: () => _pasteImageFromClipboard(
+                                  scene,
+                                  isEndFrame: false,
+                                ),
+                                icon: const Icon(Icons.content_paste_go,
+                                    size: 15),
+                                label: const Text('Pegar imagen',
+                                    style: TextStyle(fontSize: 12)),
+                              ),
                               FilledButton.icon(
                                 style: FilledButton.styleFrom(
                                     visualDensity: VisualDensity.compact),
@@ -516,6 +551,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
+                            runSpacing: 6,
                             children: [
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
@@ -524,6 +560,19 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                                     _pickImage(scene, isEndFrame: true),
                                 icon: const Icon(Icons.upload_outlined, size: 15),
                                 label: const Text('Subir Frame Final',
+                                    style: TextStyle(fontSize: 12)),
+                              ),
+                              OutlinedButton.icon(
+                                key: const Key('btn_paste_end_frame'),
+                                style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact),
+                                onPressed: () => _pasteImageFromClipboard(
+                                  scene,
+                                  isEndFrame: true,
+                                ),
+                                icon: const Icon(Icons.content_paste_go,
+                                    size: 15),
+                                label: const Text('Pegar imagen',
                                     style: TextStyle(fontSize: 12)),
                               ),
                               if (scene.endFrameImageUrl != null &&
