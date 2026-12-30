@@ -1431,6 +1431,9 @@ class StoryboardProject {
   final String title;
   final String subtitle;
   final String visualStyle;
+  final String geminiStyleHandle; // Ej. @bloques_mate_soyvoly (Gemini App Custom Style)
+  final String geminiStyleUrl; // URL opcional al estilo/app de Gemini
+  final String? styleReferenceImageUrl; // Imagen de referencia visual de estilo para Agente 5
   final String colorPalette;
   final String globalConsistencyRules;
   final String directorNotes;
@@ -1449,6 +1452,9 @@ class StoryboardProject {
     required this.title,
     this.subtitle = '',
     this.visualStyle = '',
+    this.geminiStyleHandle = '',
+    this.geminiStyleUrl = '',
+    this.styleReferenceImageUrl,
     this.colorPalette = '',
     this.globalConsistencyRules = '',
     this.directorNotes = '',
@@ -1463,6 +1469,20 @@ class StoryboardProject {
     this.catchphrases = const [],
     this.episodes = const [],
   });
+
+  String get normalizedGeminiStyleHandle {
+    final trimmed = geminiStyleHandle.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.startsWith('@') ? trimmed : '@$trimmed';
+  }
+
+  String get resolvedGeminiStyleUrl {
+    final trimmed = geminiStyleUrl.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return 'https://gemini.google.com/app';
+  }
 
   int get totalScenes => episodes.fold<int>(0, (sum, e) => sum + e.scenes.length);
 
@@ -1498,6 +1518,10 @@ class StoryboardProject {
     String? title,
     String? subtitle,
     String? visualStyle,
+    String? geminiStyleHandle,
+    String? geminiStyleUrl,
+    String? styleReferenceImageUrl,
+    bool clearStyleReferenceImage = false,
     String? colorPalette,
     String? globalConsistencyRules,
     String? directorNotes,
@@ -1516,6 +1540,11 @@ class StoryboardProject {
       title: title ?? this.title,
       subtitle: subtitle ?? this.subtitle,
       visualStyle: visualStyle ?? this.visualStyle,
+      geminiStyleHandle: geminiStyleHandle ?? this.geminiStyleHandle,
+      geminiStyleUrl: geminiStyleUrl ?? this.geminiStyleUrl,
+      styleReferenceImageUrl: clearStyleReferenceImage
+          ? null
+          : (styleReferenceImageUrl ?? this.styleReferenceImageUrl),
       colorPalette: colorPalette ?? this.colorPalette,
       globalConsistencyRules:
           globalConsistencyRules ?? this.globalConsistencyRules,
@@ -1538,6 +1567,9 @@ class StoryboardProject {
         'title': title,
         'subtitle': subtitle,
         'visual_style': visualStyle,
+        'gemini_style_handle': geminiStyleHandle,
+        'gemini_style_url': geminiStyleUrl,
+        'style_reference_image_url': styleReferenceImageUrl,
         'color_palette': colorPalette,
         'global_consistency_rules': globalConsistencyRules,
         'director_notes': directorNotes,
@@ -1595,6 +1627,9 @@ class StoryboardProject {
       title: (map['title'] ?? 'Proyecto sin título') as String,
       subtitle: (map['subtitle'] ?? '') as String,
       visualStyle: (map['visual_style'] ?? '') as String,
+      geminiStyleHandle: (map['gemini_style_handle'] ?? '') as String,
+      geminiStyleUrl: (map['gemini_style_url'] ?? '') as String,
+      styleReferenceImageUrl: map['style_reference_image_url'] as String?,
       colorPalette: (map['color_palette'] ?? '') as String,
       globalConsistencyRules: (map['global_consistency_rules'] ?? '') as String,
       directorNotes: (map['director_notes'] ?? '') as String,

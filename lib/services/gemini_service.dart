@@ -37,10 +37,12 @@ class GeminiImageResult {
 class GeminiReferenceImage {
   final String label;
   final String imageUrl;
+  final bool isStyleReference;
 
   const GeminiReferenceImage({
     required this.label,
     required this.imageUrl,
+    this.isStyleReference = false,
   });
 }
 
@@ -247,16 +249,16 @@ class GeminiService {
 
     final parts = <Map<String, dynamic>>[];
 
-    // Attach up to 3 visual references (Turnaround Sheets 360° & Location ref)
+    // Attach up to 4 visual references (Style Ref + Turnaround Sheets 360° + Location ref)
     int attachedCount = 0;
     for (final ref in referenceImages) {
-      if (attachedCount >= 3) break;
+      if (attachedCount >= 4) break;
       final inline = await _resolveImageAsInlineData(ref.imageUrl);
       if (inline != null) {
-        parts.add({
-          'text':
-              'IMAGEN DE REFERENCIA BASE (${ref.label}): representa el ESTADO BASE / IDENTIDAD CANÓNICA. Mantén reconocible su rostro, silueta, proporciones y estilo, pero aplica fielmente cualquier MODIFICADOR TEMPORAL indicado en la escena (ej. suciedad, envejecimiento, disfraz, heridas, clima o efectos):'
-        });
+        final caption = ref.isStyleReference
+            ? 'IMAGEN DE REFERENCIA DE ESTILO VISUAL (${ref.label}): replica ÚNICAMENTE el estilo artístico, acabado de materiales, texturas, iluminación y paleta cromática de esta imagen (NO copies literalmente los personajes ni la composición de esta imagen; usa la acción y personajes indicados en el prompt):'
+            : 'IMAGEN DE REFERENCIA BASE (${ref.label}): representa el ESTADO BASE / IDENTIDAD CANÓNICA. Mantén reconocible su rostro, silueta, proporciones y estilo, pero aplica fielmente cualquier MODIFICADOR TEMPORAL indicado en la escena (ej. suciedad, envejecimiento, disfraz, heridas, clima o efectos):';
+        parts.add({'text': caption});
         parts.add({'inlineData': inline});
         attachedCount++;
       }

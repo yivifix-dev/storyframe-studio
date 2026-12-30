@@ -780,6 +780,27 @@ class StudioController extends ChangeNotifier {
     updateProp(pr.copyWith(referenceImageUrl: url));
   }
 
+  Future<void> setProjectStyleRefImageBytes(
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final path = 'projects/${proj.id}/bible/style_ref.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    updateActiveProject(proj.copyWith(styleReferenceImageUrl: url));
+  }
+
+  void clearProjectStyleRefImage() {
+    updateActiveProject(
+      activeProject.copyWith(clearStyleReferenceImage: true),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // AUDIO RECORDING & UPLOAD
   // ---------------------------------------------------------------------------

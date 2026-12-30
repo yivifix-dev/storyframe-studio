@@ -1015,8 +1015,21 @@ Devuelve SOLO JSON válido:
         'Agente 5 (Artista Keyframes) generando imagen para Escena #${(scene.position + 1).toString().padLeft(2, '0')}...';
     notifyListeners();
 
-    // Build filtered multimodal references: Turnaround Sheets 360° + Location ref!
+    // Build filtered multimodal references: Project Visual Style Ref + Turnaround Sheets 360° + Location ref!
     final refs = <GeminiReferenceImage>[];
+    if (project.styleReferenceImageUrl != null &&
+        project.styleReferenceImageUrl!.isNotEmpty) {
+      final styleName = project.normalizedGeminiStyleHandle.isNotEmpty
+          ? project.normalizedGeminiStyleHandle
+          : project.title;
+      refs.add(
+        GeminiReferenceImage(
+          label: 'Estilo Visual de la Serie ($styleName)',
+          imageUrl: project.styleReferenceImageUrl!,
+          isStyleReference: true,
+        ),
+      );
+    }
     for (final cid in scene.characterIds) {
       final ch = project.findCharacter(cid);
       if (ch != null &&

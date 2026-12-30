@@ -1,12 +1,14 @@
 import 'dart:convert';
 import '../models/storyboard_models.dart';
 
-/// Tres salidas especializadas para producción real con herramientas y agentes de IA:
+/// Cuatro salidas especializadas para producción real con herramientas y agentes de IA:
 /// 1. `imageKeyframe`: Prompt optimizado para generar el Keyframe Inicial (Midjourney, Flux, Nano Banana, Imagen).
-/// 2. `videoMotion`: Prompt optimizado para animar la escena en Video IA (Veo, Kling, Runway, Sora, Hailuo, Luma).
-/// 3. `aiAgentSpec`: Paquete estructurado JSON con Biblia + Continuidad + Escena para Agentes de IA orquestadores.
+/// 2. `geminiStyleApp`: Prompt limpio y directo para pegar en la app de Gemini usando tu Estilo @ personalizado (Nano Banana 3).
+/// 3. `videoMotion`: Prompt optimizado para animar la escena en Video IA (Veo, Kling, Runway, Sora, Hailuo, Luma).
+/// 4. `aiAgentSpec`: Paquete estructurado JSON con Biblia + Continuidad + Escena para Agentes de IA orquestadores.
 enum AiPromptFormat {
   imageKeyframe,
+  geminiStyleApp,
   videoMotion,
   aiAgentSpec,
 }
@@ -219,6 +221,83 @@ class AiPromptAssistant {
     ].join(' ');
 
     // -------------------------------------------------------------------------
+    // FORMAT 0: GEMINI APP (@ESTILO PERSONALIZADO — NANO BANANA 3)
+    // Prompt natural, limpio y listo para pegar directo en gemini.google.com
+    // -------------------------------------------------------------------------
+    if (format == AiPromptFormat.geminiStyleApp) {
+      final styleHandle = project.normalizedGeminiStyleHandle;
+      final buf = StringBuffer();
+      final prefix = styleHandle.isNotEmpty ? '$styleHandle ' : '';
+      buf.writeln(
+        '${prefix}Genera UN SOLO fotograma cinematográfico limpio (sin texto, sin subtítulos ni viñetas divididas) en formato ${preset.code}.',
+      );
+      buf.writeln(
+        'Encuadre y plano: ${scene.shotType}, lente ${scene.lens} (Escena #$sceneNum · ${scene.title.isNotEmpty ? scene.title : episode.title}).',
+      );
+
+      if (styleHandle.isEmpty && project.visualStyle.trim().isNotEmpty) {
+        buf.writeln('Estilo visual: ${project.visualStyle.trim()}');
+      }
+      if (project.colorPalette.trim().isNotEmpty) {
+        buf.writeln('Paleta de color: ${project.colorPalette.trim()}');
+      }
+
+      if (location != null) {
+        final light = location.lightingMood.trim().isNotEmpty
+            ? ' · Iluminación: ${location.lightingMood.trim()}'
+            : '';
+        final desc = location.visualDescription.trim().isNotEmpty
+            ? ': ${location.visualDescription.trim()}'
+            : '';
+        buf.writeln('Escenario: ${location.name}$desc$light');
+      }
+
+      if (chars.isNotEmpty) {
+        buf.writeln('Personajes (identidad base reconocible):');
+        for (final c in chars) {
+          final tag = c.triggerTag.isNotEmpty ? ' (${c.triggerTag})' : '';
+          final desc = c.appearancePrompt.trim().isNotEmpty
+              ? c.appearancePrompt.trim()
+              : c.role;
+          buf.writeln('- ${c.name}$tag: $desc');
+        }
+      }
+
+      if (scene.temporaryModifiers.trim().isNotEmpty) {
+        buf.writeln(
+          'MODIFICADORES TEMPORALES EN ESTA ESCENA (aplicar sobre el estado base del personaje): ${scene.temporaryModifiers.trim()}',
+        );
+      }
+
+      if (props.isNotEmpty) {
+        final propsLine = props
+            .map((p) => p.visualDescription.trim().isNotEmpty
+                ? '${p.name} (${p.visualDescription.trim()})'
+                : p.name)
+            .join('; ');
+        buf.writeln('Objetos en cuadro: $propsLine');
+      }
+
+      final visualAction = <String>[
+        if (scene.imagePromptNotes.trim().isNotEmpty)
+          scene.imagePromptNotes.trim(),
+        if (scene.contextText.trim().isNotEmpty) scene.contextText.trim(),
+        if (scene.contextText.trim().isEmpty && actionNarrative.isNotEmpty)
+          actionNarrative,
+      ].join(' ');
+      if (visualAction.isNotEmpty) {
+        buf.writeln('Composición y acción del fotograma: $visualAction');
+      }
+
+      if (continuityBridge.isNotEmpty) {
+        buf.writeln('Continuidad con escena anterior: $continuityBridge');
+      }
+
+      buf.writeln('Restricciones: $guardrails');
+      return buf.toString().trim();
+    }
+
+    // -------------------------------------------------------------------------
     // FORMAT 1: PROMPT DE IMAGEN IA (KEYFRAME INICIAL — Midjourney/Flux/Imagen)
     // -------------------------------------------------------------------------
     if (format == AiPromptFormat.imageKeyframe) {
@@ -229,6 +308,9 @@ class AiPromptAssistant {
           'Proyecto: ${project.title} | Ep. ${episode.episodeNumber}: ${episode.title}');
       buf.writeln(
           'Formato: ${preset.code} (${preset.aiHint}) | Plano: ${scene.shotType} | Lente: ${scene.lens}');
+      if (project.normalizedGeminiStyleHandle.isNotEmpty) {
+        buf.writeln('Estilo Gemini App: ${project.normalizedGeminiStyleHandle}');
+      }
       if (scene.aiSeed.trim().isNotEmpty) {
         buf.writeln('Seed / Ref de estilo: ${scene.aiSeed.trim()}');
       }
@@ -318,6 +400,11 @@ class AiPromptAssistant {
         'project_bible': {
           'title': project.title,
           'visual_style': project.visualStyle,
+          if (project.normalizedGeminiStyleHandle.isNotEmpty)
+            'gemini_style_handle': project.normalizedGeminiStyleHandle,
+          'has_style_reference_image':
+              project.styleReferenceImageUrl != null &&
+                  project.styleReferenceImageUrl!.isNotEmpty,
           'color_palette': project.colorPalette,
           'global_consistency_rules': project.globalConsistencyRules,
         },

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/storyboard_models.dart';
 import '../services/ai_prompt_assistant.dart';
 import '../state/studio_controller.dart';
@@ -1187,11 +1188,15 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     String numStr,
   ) {
     final cs = Theme.of(context).colorScheme;
-    final copyBtnLabel = _promptFormat == AiPromptFormat.imageKeyframe
-        ? 'Copiar Prompt de IMAGEN (Keyframe)'
-        : (_promptFormat == AiPromptFormat.aiAgentSpec
-            ? 'Copiar Paquete JSON para AGENTE IA'
-            : 'Copiar Prompt de VIDEO IA');
+    final proj = widget.controller.activeProject;
+    final styleTag = proj.normalizedGeminiStyleHandle;
+    final copyBtnLabel = switch (_promptFormat) {
+      AiPromptFormat.geminiStyleApp =>
+        styleTag.isNotEmpty ? 'Copiar Prompt Gemini ($styleTag)' : 'Copiar Prompt Gemini @Estilo',
+      AiPromptFormat.imageKeyframe => 'Copiar Prompt de IMAGEN (Keyframe)',
+      AiPromptFormat.aiAgentSpec => 'Copiar Paquete JSON para AGENTE IA',
+      AiPromptFormat.videoMotion => 'Copiar Prompt de VIDEO IA',
+    };
 
     return Container(
       color: cs.surfaceContainerLowest,
@@ -1205,7 +1210,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'Prompts Especializados + Agentes IA',
+                  'Prompts Especializados + Gemini @Estilo',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                 ),
               ),
@@ -1213,7 +1218,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Separa el prompt estático de Keyframe (Imagen IA), el prompt de movimiento (Video IA) y el paquete estructurado JSON para Agentes de IA.',
+            'Elige Gemini @Estilo para pegar directo en Gemini App con tu suscripción, o genera prompts de Keyframe, Video IA (I2V) y JSON.',
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
@@ -1288,25 +1293,44 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
 
           const SizedBox(height: 12),
 
-          // 3 Specialized AI Prompt Outputs
-          SegmentedButton<AiPromptFormat>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(
-                value: AiPromptFormat.imageKeyframe,
-                label: Text('Imagen IA', style: TextStyle(fontSize: 12)),
+          // 4 Specialized AI Prompt Outputs
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  styleTag.isNotEmpty ? 'Gemini $styleTag' : 'Gemini @Estilo',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                selected: _promptFormat == AiPromptFormat.geminiStyleApp,
+                onSelected: (_) =>
+                    setState(() => _promptFormat = AiPromptFormat.geminiStyleApp),
               ),
-              ButtonSegment(
-                value: AiPromptFormat.videoMotion,
-                label: Text('Video IA', style: TextStyle(fontSize: 12)),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Imagen IA', style: TextStyle(fontSize: 11.5)),
+                selected: _promptFormat == AiPromptFormat.imageKeyframe,
+                onSelected: (_) =>
+                    setState(() => _promptFormat = AiPromptFormat.imageKeyframe),
               ),
-              ButtonSegment(
-                value: AiPromptFormat.aiAgentSpec,
-                label: Text('Agente JSON', style: TextStyle(fontSize: 12)),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Video IA', style: TextStyle(fontSize: 11.5)),
+                selected: _promptFormat == AiPromptFormat.videoMotion,
+                onSelected: (_) =>
+                    setState(() => _promptFormat = AiPromptFormat.videoMotion),
+              ),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label:
+                    const Text('Agente JSON', style: TextStyle(fontSize: 11.5)),
+                selected: _promptFormat == AiPromptFormat.aiAgentSpec,
+                onSelected: (_) =>
+                    setState(() => _promptFormat = AiPromptFormat.aiAgentSpec),
               ),
             ],
-            selected: {_promptFormat},
-            onSelectionChanged: (s) => setState(() => _promptFormat = s.first),
           ),
 
           const SizedBox(height: 10),
@@ -1334,7 +1358,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
             ),
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           SizedBox(
             width: double.infinity,
@@ -1363,6 +1387,47 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               },
               icon: const Icon(Icons.copy_all, size: 18),
               label: Text(copyBtnLabel),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              key: const Key('btn_scene_copy_open_gemini'),
+              onPressed: () async {
+                _flushTextEdits(immediateSave: true);
+                final latestScene = _findScene();
+                final latestProj = widget.controller.activeProject;
+                final geminiPrompt = latestScene != null
+                    ? AiPromptAssistant.buildMasterPrompt(
+                        project: latestProj,
+                        episode: widget.controller.activeEpisode,
+                        scene: latestScene,
+                        previousScene:
+                            widget.controller.getPreviousScene(latestScene),
+                        format: AiPromptFormat.geminiStyleApp,
+                      )
+                    : generatedPrompt;
+                await Clipboard.setData(ClipboardData(text: geminiPrompt));
+                await launchUrl(
+                  Uri.parse(latestProj.resolvedGeminiStyleUrl),
+                  mode: LaunchMode.externalApplication,
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Prompt Gemini @Estilo de Escena #$numStr copiado. Pega con Ctrl+V en Gemini App.',
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 17),
+              label: Text(
+                styleTag.isNotEmpty
+                    ? 'Copiar y abrir Gemini ($styleTag)'
+                    : 'Copiar y abrir Gemini App',
+              ),
             ),
           ),
         ],

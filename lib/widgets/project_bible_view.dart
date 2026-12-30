@@ -17,6 +17,8 @@ class ProjectBibleView extends StatefulWidget {
 
 class _ProjectBibleViewState extends State<ProjectBibleView> {
   late TextEditingController _styleCtrl;
+  late TextEditingController _geminiStyleHandleCtrl;
+  late TextEditingController _geminiStyleUrlCtrl;
   late TextEditingController _paletteCtrl;
   late TextEditingController _rulesCtrl;
   late TextEditingController _notesCtrl;
@@ -32,6 +34,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   void initState() {
     super.initState();
     _styleCtrl = TextEditingController();
+    _geminiStyleHandleCtrl = TextEditingController();
+    _geminiStyleUrlCtrl = TextEditingController();
     _paletteCtrl = TextEditingController();
     _rulesCtrl = TextEditingController();
     _notesCtrl = TextEditingController();
@@ -49,6 +53,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _hasPendingGlobalEdits = false;
     _loadedProjId = p.id;
     _styleCtrl.text = p.visualStyle;
+    _geminiStyleHandleCtrl.text = p.geminiStyleHandle;
+    _geminiStyleUrlCtrl.text = p.geminiStyleUrl;
     _paletteCtrl.text = p.colorPalette;
     _rulesCtrl.text = p.globalConsistencyRules;
     _notesCtrl.text = p.directorNotes;
@@ -81,6 +87,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     widget.controller.updateActiveProject(
       proj.copyWith(
         visualStyle: _styleCtrl.text,
+        geminiStyleHandle: _geminiStyleHandleCtrl.text.trim(),
+        geminiStyleUrl: _geminiStyleUrlCtrl.text.trim(),
         colorPalette: _paletteCtrl.text,
         globalConsistencyRules: _rulesCtrl.text,
         directorNotes: _notesCtrl.text,
@@ -98,6 +106,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     widget.controller.unregisterEditorFlusher(_onControllerFlush);
     _globalDebounceTimer?.cancel();
     _styleCtrl.dispose();
+    _geminiStyleHandleCtrl.dispose();
+    _geminiStyleUrlCtrl.dispose();
     _paletteCtrl.dispose();
     _rulesCtrl.dispose();
     _notesCtrl.dispose();
@@ -1011,6 +1021,254 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           border: OutlineInputBorder(),
                         ),
                         onChanged: (_) => _scheduleGlobalSync(),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // GEMINI APP CUSTOM STYLE (@TAG) + STYLE REFERENCE IMAGE (NANO BANANA 3)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: cs.primary.withValues(alpha: 0.32)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.auto_awesome_outlined,
+                                    size: 18, color: cs.primary),
+                                const SizedBox(width: 6),
+                                const Expanded(
+                                  child: Text(
+                                    'Estilo de Gemini App (@estilo) + Referencia Visual de Estilo',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Conecta tu estilo personalizado de Gemini (ej. @bloques_mate_soyvoly) para copiar y pegar prompts con tu suscripción en 1 clic, y sube tu imagen de referencia de estilo para que el Agente 5 (API) replique las mismas texturas e iluminación.',
+                              style: TextStyle(
+                                  fontSize: 11.5, color: cs.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 10),
+                            LayoutBuilder(
+                              builder: (context, c) {
+                                final wide = c.maxWidth >= 560;
+                                final handleField = TextField(
+                                  key: const Key('input_gemini_style_handle'),
+                                  controller: _geminiStyleHandleCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Tag de Estilo en Gemini App (@estilo)',
+                                    hintText: 'ej. @bloques_mate_soyvoly',
+                                    prefixIcon: Icon(Icons.alternate_email,
+                                        size: 17),
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  onChanged: (_) => _scheduleGlobalSync(),
+                                );
+                                final urlField = TextField(
+                                  key: const Key('input_gemini_style_url'),
+                                  controller: _geminiStyleUrlCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Enlace a tu Estilo o Gemini App (opcional)',
+                                    hintText: 'https://gemini.google.com/app',
+                                    prefixIcon:
+                                        Icon(Icons.open_in_new, size: 17),
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  onChanged: (_) => _scheduleGlobalSync(),
+                                );
+                                if (wide) {
+                                  return Row(
+                                    children: [
+                                      Expanded(flex: 5, child: handleField),
+                                      const SizedBox(width: 10),
+                                      Expanded(flex: 6, child: urlField),
+                                    ],
+                                  );
+                                }
+                                return Column(
+                                  children: [
+                                    handleField,
+                                    const SizedBox(height: 8),
+                                    urlField,
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(
+                                  width: 210,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: AspectRatio(
+                                      aspectRatio: 16 / 9,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF3F3F1),
+                                          border: Border.all(
+                                              color: cs.outlineVariant),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: proj.styleReferenceImageUrl !=
+                                                    null &&
+                                                proj.styleReferenceImageUrl!
+                                                    .isNotEmpty
+                                            ? InkWell(
+                                                onTap: () =>
+                                                    showReferenceLightbox(
+                                                  context,
+                                                  title:
+                                                      'Referencia de Estilo — ${proj.normalizedGeminiStyleHandle.isNotEmpty ? proj.normalizedGeminiStyleHandle : proj.title}',
+                                                  subtitle:
+                                                      'Usada por el Agente 5 (API) para replicar texturas, acabado mate e iluminación.',
+                                                  imageUrl: proj
+                                                      .styleReferenceImageUrl!,
+                                                ),
+                                                child: SceneVisualFrame(
+                                                  imageUrl: proj
+                                                      .styleReferenceImageUrl,
+                                                  sceneNumber: 1,
+                                                  aspectCode: '16:9',
+                                                  fit: BoxFit.contain,
+                                                  backgroundColor:
+                                                      const Color(0xFFF3F3F1),
+                                                ),
+                                              )
+                                            : Center(
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons
+                                                          .palette_outlined,
+                                                      size: 24,
+                                                      color: cs.primary,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      'Sin imagen de estilo',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: cs
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Imagen de Referencia de Estilo (Agente 5 · Nano Banana)',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Sube la imagen muestra de tu estilo (texturas, materiales, luz). Cuando generes Keyframes con el Agente 5, se enviará como referencia de estilo junto al Turnaround 360°.',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          FilledButton.tonalIcon(
+                                            key: const Key(
+                                                'btn_upload_style_ref'),
+                                            style: FilledButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                            onPressed: () => _uploadRefImage(
+                                              (bytes,
+                                                      {extension = 'png',
+                                                      contentType =
+                                                          'image/png'}) =>
+                                                  widget.controller
+                                                      .setProjectStyleRefImageBytes(
+                                                bytes,
+                                                extension: extension,
+                                                contentType: contentType,
+                                              ),
+                                            ),
+                                            icon: const Icon(
+                                                Icons
+                                                    .add_photo_alternate_outlined,
+                                                size: 15),
+                                            label: Text(
+                                              proj.styleReferenceImageUrl !=
+                                                          null &&
+                                                      proj
+                                                          .styleReferenceImageUrl!
+                                                          .isNotEmpty
+                                                  ? 'Cambiar imagen de estilo'
+                                                  : 'Subir imagen de estilo',
+                                              style:
+                                                  const TextStyle(fontSize: 12),
+                                            ),
+                                          ),
+                                          if (proj.styleReferenceImageUrl !=
+                                                  null &&
+                                              proj.styleReferenceImageUrl!
+                                                  .isNotEmpty)
+                                            OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                              onPressed: widget.controller
+                                                  .clearProjectStyleRefImage,
+                                              icon: Icon(Icons.delete_outline,
+                                                  size: 15, color: cs.error),
+                                              label: Text(
+                                                'Quitar',
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: cs.error),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(

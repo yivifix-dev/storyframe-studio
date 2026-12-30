@@ -211,12 +211,14 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
-    // Verify Prompts IA is accessible as its own separate tab
+    // Verify Prompts IA is accessible as its own separate tab with Gemini @Estilo controls
     final promptsTab = find.text('Prompts IA');
     await tester.ensureVisible(promptsTab);
     await tester.pumpAndSettle();
     await tester.tap(promptsTab);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chip_format_gemini_style')), findsOneWidget);
+    expect(find.byKey(const Key('btn_copy_open_gemini_app_0')), findsOneWidget);
   });
 
   test('AiAgentSession persists proposals, seed prompt, and multiple sessions across restarts', () async {
@@ -348,5 +350,43 @@ void main() {
     );
 
     ctrl.dispose();
+  });
+
+  test('Gemini App Custom Style (@handle) & Style Reference Image serialize and build clean Nano Banana 3 prompts', () async {
+    final ctrl1 = StudioController();
+    await ctrl1.initialize();
+
+    ctrl1.updateActiveProject(
+      ctrl1.activeProject.copyWith(
+        geminiStyleHandle: 'bloques_mate_soyvoly',
+        geminiStyleUrl: 'https://gemini.google.com/library/styles',
+        styleReferenceImageUrl: 'https://example.com/style_ref.png',
+      ),
+    );
+    expect(ctrl1.activeProject.normalizedGeminiStyleHandle, equals('@bloques_mate_soyvoly'));
+    expect(ctrl1.activeProject.resolvedGeminiStyleUrl, equals('https://gemini.google.com/library/styles'));
+
+    final scene = ctrl1.activeEpisode.scenes.first.copyWith(
+      temporaryModifiers: 'Voly con la ropa manchada de lodo',
+    );
+    final prompt = AiPromptAssistant.buildMasterPrompt(
+      project: ctrl1.activeProject,
+      episode: ctrl1.activeEpisode,
+      scene: scene,
+      format: AiPromptFormat.geminiStyleApp,
+    );
+    expect(prompt.startsWith('@bloques_mate_soyvoly '), isTrue);
+    expect(prompt, contains('MODIFICADORES TEMPORALES EN ESTA ESCENA'));
+    expect(prompt, contains('Voly con la ropa manchada de lodo'));
+
+    await ctrl1.saveNow();
+    ctrl1.dispose();
+
+    // Verify persistence across app restart
+    final ctrl2 = StudioController();
+    await ctrl2.initialize();
+    expect(ctrl2.activeProject.normalizedGeminiStyleHandle, equals('@bloques_mate_soyvoly'));
+    expect(ctrl2.activeProject.styleReferenceImageUrl, equals('https://example.com/style_ref.png'));
+    ctrl2.dispose();
   });
 }

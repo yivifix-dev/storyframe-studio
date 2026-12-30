@@ -30,6 +30,7 @@ class GeminiConfig {
   ];
 
   static const List<String> recommendedImageModels = [
+    'gemini-nano-banana-3',
     'gemini-3.1-flash-lite-image',
     'gemini-2.5-flash-image',
     'gemini-3-pro-image-preview',
