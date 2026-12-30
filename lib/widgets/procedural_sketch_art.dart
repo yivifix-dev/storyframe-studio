@@ -1,6 +1,37 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+/// Bounded LRU cache for base64 `data:image/...` URIs.
+/// Prevents re-running `base64Decode` and re-decoding PNG/JPEG textures on every
+/// rebuild (e.g. while typing in text fields).
+class _Base64ImageCache {
+  static const int _maxEntries = 80;
+  static final LinkedHashMap<String, MemoryImage> _cache =
+      LinkedHashMap<String, MemoryImage>();
+
+  static MemoryImage? resolve(String dataUrl) {
+    final existing = _cache.remove(dataUrl);
+    if (existing != null) {
+      _cache[dataUrl] = existing;
+      return existing;
+    }
+    final comma = dataUrl.indexOf(',');
+    if (comma <= 0) return null;
+    try {
+      final bytes = base64Decode(dataUrl.substring(comma + 1));
+      final provider = MemoryImage(bytes);
+      _cache[dataUrl] = provider;
+      if (_cache.length > _maxEntries) {
+        _cache.remove(_cache.keys.first);
+      }
+      return provider;
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
 Color parseHexColor(String hex, {Color fallback = const Color(0xFF2563EB)}) {
   final cleaned = hex.replaceAll('#', '').trim();
@@ -39,20 +70,16 @@ class SceneVisualFrame extends StatelessWidget {
     Widget content;
 
     if (imageUrl != null && imageUrl!.startsWith('data:image/')) {
-      final comma = imageUrl!.indexOf(',');
-      if (comma > 0) {
-        try {
-          final bytes = base64Decode(imageUrl!.substring(comma + 1));
-          content = Image.memory(
-            bytes,
-            fit: fit,
-            width: double.infinity,
-            height: double.infinity,
-            gaplessPlayback: true,
-          );
-        } catch (_) {
-          content = _emptyPlaceholder();
-        }
+      final provider = _Base64ImageCache.resolve(imageUrl!);
+      if (provider != null) {
+        content = Image(
+          image: provider,
+          fit: fit,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+        );
       } else {
         content = _emptyPlaceholder();
       }

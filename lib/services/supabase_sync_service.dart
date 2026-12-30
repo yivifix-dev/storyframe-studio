@@ -1,8 +1,12 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/storyboard_models.dart';
+
+String _encodeLocalProjectsJson(List<Map<String, dynamic>> rawProjects) {
+  return jsonEncode(rawProjects);
+}
 
 enum SyncStorageMode { localOnly, cloudSync }
 
@@ -48,6 +52,10 @@ class SupabaseSyncService {
   static const String envSupabaseAnonKey =
       String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '');
 
+  SharedPreferences? _prefs;
+  bool _isSavingLocal = false;
+  List<StoryboardProject>? _queuedLocalProjects;
+
   SupabaseClient? _client;
   SupabaseConfig _config = const SupabaseConfig(
     url: '',
@@ -61,10 +69,14 @@ class SupabaseSyncService {
       _config.isConfigured &&
       _config.mode == SyncStorageMode.cloudSync;
 
+  Future<SharedPreferences> _getPrefs() async {
+    return _prefs ??= await SharedPreferences.getInstance();
+  }
+
   /// Loads saved Supabase connection settings (or compile-time --dart-define)
   /// and initializes a SupabaseClient if configured.
   Future<SupabaseConfig> loadConfig() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _getPrefs();
     final savedUrl = prefs.getString(_kSupabaseUrlKey) ?? '';
     final savedKey = prefs.getString(_kSupabaseAnonKey) ?? '';
     final savedMode = prefs.getString(_kSyncModeKey);
@@ -84,7 +96,7 @@ class SupabaseSyncService {
 
   Future<void> saveConfig(SupabaseConfig next) async {
     _config = next;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _getPrefs();
     await prefs.setString(_kSupabaseUrlKey, next.url.trim());
     await prefs.setString(_kSupabaseAnonKey, next.anonKey.trim());
     await prefs.setString(
@@ -106,7 +118,7 @@ class SupabaseSyncService {
   // LOCAL STORAGE (Offline-First on Web, Android, iOS, Desktop)
   // ---------------------------------------------------------------------------
   Future<List<StoryboardProject>> loadLocalProjects() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _getPrefs();
     final raw = prefs.getString(_kProjectsKey);
     if (raw == null || raw.isEmpty) return [];
     try {
@@ -121,10 +133,61 @@ class SupabaseSyncService {
     return [];
   }
 
+  bool _hasLargeEmbeddedMedia(List<StoryboardProject> projects) {
+    int embeddedChars = 0;
+    void inspect(String? url) {
+      if (url != null && url.startsWith('data:')) {
+        embeddedChars += url.length;
+      }
+    }
+
+    for (final p in projects) {
+      for (final c in p.characters) {
+        inspect(c.referenceImageUrl);
+      }
+      for (final l in p.locations) {
+        inspect(l.referenceImageUrl);
+      }
+      for (final pr in p.props) {
+        inspect(pr.referenceImageUrl);
+      }
+      for (final ep in p.episodes) {
+        for (final s in ep.scenes) {
+          inspect(s.imageUrl);
+          inspect(s.endFrameImageUrl);
+          for (final a in s.audioTracks) {
+            inspect(a.audioUrl);
+          }
+        }
+      }
+      if (embeddedChars > 65536) return true;
+    }
+    return embeddedChars > 65536;
+  }
+
   Future<void> saveLocalProjects(List<StoryboardProject> projects) async {
-    final prefs = await SharedPreferences.getInstance();
-    final payload = jsonEncode(projects.map((p) => p.toLocalMap()).toList());
-    await prefs.setString(_kProjectsKey, payload);
+    // Coalesce overlapping disk writes: if a save is already running, queue only
+    // the latest snapshot so the UI never piles up redundant JSON serializations.
+    if (_isSavingLocal) {
+      _queuedLocalProjects = List<StoryboardProject>.from(projects);
+      return;
+    }
+    _isSavingLocal = true;
+    List<StoryboardProject>? current = List<StoryboardProject>.from(projects);
+    try {
+      final prefs = await _getPrefs();
+      while (current != null) {
+        final maps = current.map((p) => p.toLocalMap()).toList();
+        final payload = (!kIsWeb && _hasLargeEmbeddedMedia(current))
+            ? await compute(_encodeLocalProjectsJson, maps)
+            : jsonEncode(maps);
+        await prefs.setString(_kProjectsKey, payload);
+        current = _queuedLocalProjects;
+        _queuedLocalProjects = null;
+      }
+    } finally {
+      _isSavingLocal = false;
+    }
   }
 
   // ---------------------------------------------------------------------------

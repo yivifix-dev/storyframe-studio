@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +35,8 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
   late TextEditingController _lensCtrl;
   late TextEditingController _durationCtrl;
 
+  Timer? _textDebounceTimer;
+  bool _hasPendingTextEdits = false;
   AiPromptFormat _promptFormat = AiPromptFormat.videoMotion;
 
   StoryScene? _findScene() {
@@ -62,6 +65,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
 
   @override
   void dispose() {
+    _textDebounceTimer?.cancel();
     _titleCtrl.dispose();
     _contextCtrl.dispose();
     _narrativeCtrl.dispose();
@@ -76,10 +80,58 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     super.dispose();
   }
 
-  void _patchScene(StoryScene Function(StoryScene s) updater) {
+  StoryScene _applyTextFieldsToScene(StoryScene s) {
+    final parsedDur = double.tryParse(_durationCtrl.text.replaceAll(',', '.'));
+    return s.copyWith(
+      title: _titleCtrl.text,
+      contextText: _contextCtrl.text,
+      narrativeScript: _narrativeCtrl.text,
+      dialogueText: _dialogueCtrl.text,
+      continuityNote: _continuityCtrl.text,
+      negativePrompt: _negativeCtrl.text,
+      imagePromptNotes: _imageNotesCtrl.text,
+      videoMotionNotes: _videoNotesCtrl.text,
+      aiSeed: _seedCtrl.text,
+      lens: _lensCtrl.text,
+      durationSec:
+          (parsedDur != null && parsedDur >= 0.5) ? parsedDur : s.durationSec,
+    );
+  }
+
+  void _scheduleTextSync() {
+    _hasPendingTextEdits = true;
+    _textDebounceTimer?.cancel();
+    _textDebounceTimer = Timer(
+      const Duration(milliseconds: 220),
+      () => _flushTextEdits(immediateSave: false),
+    );
+  }
+
+  void _flushTextEdits({bool immediateSave = false}) {
+    _textDebounceTimer?.cancel();
+    _textDebounceTimer = null;
+    if (!_hasPendingTextEdits) {
+      if (immediateSave) widget.controller.flushPendingLocalSave();
+      return;
+    }
+    _hasPendingTextEdits = false;
     final current = _findScene();
     if (current == null) return;
-    widget.controller.updateScene(updater(current));
+    widget.controller.updateScene(
+      _applyTextFieldsToScene(current),
+      immediateSave: immediateSave,
+    );
+  }
+
+  void _patchScene(StoryScene Function(StoryScene s) updater) {
+    _textDebounceTimer?.cancel();
+    _textDebounceTimer = null;
+    final current = _findScene();
+    if (current == null) return;
+    final base =
+        _hasPendingTextEdits ? _applyTextFieldsToScene(current) : current;
+    _hasPendingTextEdits = false;
+    widget.controller.updateScene(updater(base), immediateSave: true);
   }
 
   Future<void> _pickImage(StoryScene scene, {bool isEndFrame = false}) async {
@@ -171,7 +223,10 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
         final numStr = (scene.position + 1).toString().padLeft(2, '0');
         final isWide = MediaQuery.of(context).size.width >= 960;
 
-        return Dialog(
+        return PopScope(
+          onPopInvokedWithResult: (_, _) =>
+              _flushTextEdits(immediateSave: true),
+          child: Dialog(
           insetPadding: const EdgeInsets.all(14),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1220, maxHeight: 840),
@@ -211,7 +266,10 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                       _ReadinessBadge(score: report.score),
                       const SizedBox(width: 8),
                       IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () {
+                          _flushTextEdits(immediateSave: true);
+                          Navigator.of(context).pop();
+                        },
                         icon: const Icon(Icons.close),
                       ),
                     ],
@@ -264,6 +322,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                 ),
               ],
             ),
+          ),
           ),
         );
       },
@@ -434,7 +493,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               border: OutlineInputBorder(),
               isDense: true,
             ),
-            onChanged: (v) => _patchScene((s) => s.copyWith(title: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 10),
 
@@ -504,7 +563,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (v) => _patchScene((s) => s.copyWith(aiSeed: v)),
+                  onChanged: (_) => _scheduleTextSync(),
                 ),
               ),
             ],
@@ -568,12 +627,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (v) {
-                    final parsed = double.tryParse(v.replaceAll(',', '.'));
-                    if (parsed != null && parsed >= 0.5) {
-                      _patchScene((s) => s.copyWith(durationSec: parsed));
-                    }
-                  },
+                  onChanged: (_) => _scheduleTextSync(),
                 ),
               ),
               SizedBox(
@@ -636,7 +690,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (v) => _patchScene((s) => s.copyWith(lens: v)),
+                  onChanged: (_) => _scheduleTextSync(),
                 ),
               ),
             ],
@@ -799,7 +853,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               labelText: 'Contexto visual (aparece debajo de la viñeta)',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) => _patchScene((s) => s.copyWith(contextText: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -810,8 +864,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               labelText: 'Guión y Narrativa paso a paso (INICIO → DESARROLLO → CIERRE)',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) =>
-                _patchScene((s) => s.copyWith(narrativeScript: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -825,8 +878,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                   'Ej. Encuadre simétrico, profundidad de campo corta, personaje en tercio izquierdo...',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) =>
-                _patchScene((s) => s.copyWith(imagePromptNotes: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -839,8 +891,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                   'Ej. Caminar realista, viento moviendo abrigo, micro-expresión sutil sin deformar rostro...',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) =>
-                _patchScene((s) => s.copyWith(videoMotionNotes: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -851,7 +902,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               labelText: 'Diálogo / Voz en Off / Indicación de Sonido (SFX)',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) => _patchScene((s) => s.copyWith(dialogueText: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -862,7 +913,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               labelText: 'Nota de continuidad desde la escena anterior',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) => _patchScene((s) => s.copyWith(continuityNote: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 12),
 
@@ -873,7 +924,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
               labelText: 'Restricciones anti-alucinación / Prompt negativo de esta escena',
               border: OutlineInputBorder(),
             ),
-            onChanged: (v) => _patchScene((s) => s.copyWith(negativePrompt: v)),
+            onChanged: (_) => _scheduleTextSync(),
           ),
           const SizedBox(height: 16),
 
@@ -1129,7 +1180,19 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: generatedPrompt));
+                _flushTextEdits(immediateSave: true);
+                final latestScene = _findScene();
+                final latestPrompt = latestScene != null
+                    ? AiPromptAssistant.buildMasterPrompt(
+                        project: widget.controller.activeProject,
+                        episode: widget.controller.activeEpisode,
+                        scene: latestScene,
+                        previousScene:
+                            widget.controller.getPreviousScene(latestScene),
+                        format: _promptFormat,
+                      )
+                    : generatedPrompt;
+                Clipboard.setData(ClipboardData(text: latestPrompt));
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(

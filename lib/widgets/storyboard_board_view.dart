@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -205,6 +206,8 @@ class _StoryboardSceneCard extends StatefulWidget {
 
 class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
   late TextEditingController _contextCtrl;
+  Timer? _contextDebounceTimer;
+  bool _hasPendingContextEdit = false;
   bool _isDropHovered = false;
 
   @override
@@ -216,18 +219,41 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
   @override
   void didUpdateWidget(covariant _StoryboardSceneCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.scene.contextText != _contextCtrl.text) {
+    if (!_hasPendingContextEdit &&
+        widget.scene.contextText != _contextCtrl.text) {
       _contextCtrl.text = widget.scene.contextText;
     }
   }
 
   @override
   void dispose() {
+    _contextDebounceTimer?.cancel();
     _contextCtrl.dispose();
     super.dispose();
   }
 
+  void _scheduleContextSync() {
+    _hasPendingContextEdit = true;
+    _contextDebounceTimer?.cancel();
+    _contextDebounceTimer = Timer(
+      const Duration(milliseconds: 250),
+      () => _flushContextEdit(immediateSave: false),
+    );
+  }
+
+  void _flushContextEdit({bool immediateSave = false}) {
+    _contextDebounceTimer?.cancel();
+    _contextDebounceTimer = null;
+    if (!_hasPendingContextEdit) return;
+    _hasPendingContextEdit = false;
+    widget.controller.updateScene(
+      widget.scene.copyWith(contextText: _contextCtrl.text),
+      immediateSave: immediateSave,
+    );
+  }
+
   Future<void> _openSketch() async {
+    _flushContextEdit(immediateSave: false);
     final pngBytes = await showDialog<Uint8List>(
       context: context,
       builder: (_) => SketchCanvasDialog(
@@ -279,6 +305,7 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
   }
 
   void _openScriptAiModal() {
+    _flushContextEdit(immediateSave: true);
     showDialog(
       context: context,
       builder: (_) => SceneScriptAiDialog(
@@ -289,13 +316,18 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
   }
 
   void _quickCopyPrompt(AiPromptFormat format) {
+    _flushContextEdit(immediateSave: true);
     final proj = widget.controller.activeProject;
     final ep = widget.controller.activeEpisode;
-    final prev = widget.controller.getPreviousScene(widget.scene);
+    final latestScene = ep.scenes.firstWhere(
+      (s) => s.id == widget.scene.id,
+      orElse: () => widget.scene,
+    );
+    final prev = widget.controller.getPreviousScene(latestScene);
     final prompt = AiPromptAssistant.buildMasterPrompt(
       project: proj,
       episode: ep,
-      scene: widget.scene,
+      scene: latestScene,
       previousScene: prev,
       format: format,
     );
@@ -743,8 +775,7 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
                   borderSide: BorderSide(color: cs.outlineVariant),
                 ),
               ),
-              onChanged: (v) =>
-                  widget.controller.updateScene(scene.copyWith(contextText: v)),
+              onChanged: (_) => _scheduleContextSync(),
             ),
           ),
 

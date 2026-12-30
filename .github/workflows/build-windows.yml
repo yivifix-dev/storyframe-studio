@@ -55,15 +55,18 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: StoryFrame Studio v1.3.0 (Windows x64)
+          tag_name: v1.3.1
+          name: StoryFrame Studio v1.3.1 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.3.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.3.1 — Escritorio Windows (x64)
 
-            Novedades en v1.3.0:
-            - **Panel lateral izquierdo minimizable**: contrae el árbol de proyecto y episodios hacia la izquierda con 1 clic (desde el botón `«` en el panel o desde la barra superior) para maximizar el área de trabajo, manteniendo una barra delgada con acceso rápido a episodios y botón `»` para expandir.
-            - Incluye además todas las mejoras anteriores: **Lámina (Hoja)** con círculos numerados y botón Ocultar/Ver textos, y **Hoja de Personaje / Turnaround Sheet (360°)** con visor con zoom.
+            Mejora de rendimiento en v1.3.1:
+            - **Escritura instantánea y fluida (0 lag)**:
+              - Caché LRU en memoria para imágenes base64 (hojas de personaje / turnaround y keyframes) para no volver a decodificarlas en cada tecla.
+              - Debounce inteligente al escribir en el editor de escena, tablero y Biblia del Proyecto (sin reconstruir toda la pantalla en cada carácter).
+              - Guardado local diferido (`debounce` + serialización JSON en hilo secundario con `compute`) para que proyectos con muchas imágenes nunca congelen la interfaz al teclear.
+            - Incluye todas las novedades anteriores: panel lateral izquierdo minimizable (`«` / `»`), **Lámina (Hoja)** con botón Ocultar/Ver textos y **Turnaround Sheet 360°**.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

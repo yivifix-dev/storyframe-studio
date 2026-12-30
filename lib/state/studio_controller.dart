@@ -29,6 +29,8 @@ class StudioController extends ChangeNotifier {
   SyncStatusState _syncState = SyncStatusState.localOnly;
   String _syncMessage = 'Guardado local en el dispositivo';
   Timer? _autoSyncTimer;
+  Timer? _localSaveTimer;
+  bool _hasUnsavedLocalChanges = false;
   Timer? _recordingTickTimer;
 
   List<StoryboardProject> get projects => _projects;
@@ -195,9 +197,12 @@ class StudioController extends ChangeNotifier {
     _persistAndSync(created);
   }
 
-  void updateActiveProject(StoryboardProject updated) {
+  void updateActiveProject(
+    StoryboardProject updated, {
+    bool immediateSave = true,
+  }) {
     _replaceProject(updated);
-    _persistAndSync(updated);
+    _persistAndSync(updated, immediateSave: immediateSave);
   }
 
   Future<void> deleteActiveProject() async {
@@ -255,13 +260,16 @@ class StudioController extends ChangeNotifier {
     _persistAndSync(updated);
   }
 
-  void updateActiveEpisode(StoryEpisode updatedEp) {
+  void updateActiveEpisode(
+    StoryEpisode updatedEp, {
+    bool immediateSave = true,
+  }) {
     final proj = activeProject;
     final nextEps =
         proj.episodes.map((e) => e.id == updatedEp.id ? updatedEp : e).toList();
     final updatedProj = proj.copyWith(episodes: nextEps);
     _replaceProject(updatedProj);
-    _persistAndSync(updatedProj);
+    _persistAndSync(updatedProj, immediateSave: immediateSave);
   }
 
   void deleteEpisode(String episodeId) {
@@ -445,11 +453,14 @@ class StudioController extends ChangeNotifier {
     return created;
   }
 
-  void updateScene(StoryScene updated) {
+  void updateScene(StoryScene updated, {bool immediateSave = true}) {
     final ep = activeEpisode;
     final nextScenes =
         ep.scenes.map((s) => s.id == updated.id ? updated : s).toList();
-    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(nextScenes)));
+    updateActiveEpisode(
+      ep.copyWith(scenes: nextScenes),
+      immediateSave: immediateSave,
+    );
   }
 
   void duplicateScene(String sceneId) {
@@ -799,22 +810,45 @@ class StudioController extends ChangeNotifier {
         _projects.map((p) => p.id == updated.id ? updated : p).toList();
   }
 
-  void _persistAndSync(StoryboardProject changedProject) {
-    notifyListeners();
+  void flushPendingLocalSave() {
+    if (!_hasUnsavedLocalChanges) return;
+    _localSaveTimer?.cancel();
+    _localSaveTimer = null;
+    _hasUnsavedLocalChanges = false;
     syncService.saveLocalProjects(_projects);
+  }
 
+  void _persistAndSync(
+    StoryboardProject changedProject, {
+    bool immediateSave = true,
+  }) {
     if (!syncService.isCloudConnected) {
       _syncState = SyncStatusState.localOnly;
       _syncMessage = 'Guardado local';
-      return;
+    } else {
+      _syncState = SyncStatusState.syncing;
+      _syncMessage = 'Sincronizando...';
     }
-
-    _syncState = SyncStatusState.syncing;
-    _syncMessage = 'Sincronizando...';
     notifyListeners();
 
+    if (immediateSave) {
+      _localSaveTimer?.cancel();
+      _localSaveTimer = null;
+      _hasUnsavedLocalChanges = false;
+      syncService.saveLocalProjects(_projects);
+    } else {
+      _hasUnsavedLocalChanges = true;
+      _localSaveTimer?.cancel();
+      _localSaveTimer = Timer(const Duration(milliseconds: 800), () {
+        _hasUnsavedLocalChanges = false;
+        syncService.saveLocalProjects(_projects);
+      });
+    }
+
+    if (!syncService.isCloudConnected) return;
+
     _autoSyncTimer?.cancel();
-    _autoSyncTimer = Timer(const Duration(milliseconds: 900), () async {
+    _autoSyncTimer = Timer(const Duration(milliseconds: 1200), () async {
       try {
         await syncService.pushProjectToCloud(changedProject);
         _syncState = SyncStatusState.synced;
@@ -829,6 +863,7 @@ class StudioController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _localSaveTimer?.cancel();
     _autoSyncTimer?.cancel();
     _recordingTickTimer?.cancel();
     audioService.dispose();

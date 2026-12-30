@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   late TextEditingController _rulesCtrl;
   late TextEditingController _notesCtrl;
   String? _loadedProjId;
+  Timer? _globalDebounceTimer;
+  bool _hasPendingGlobalEdits = false;
 
   @override
   void initState() {
@@ -34,6 +37,9 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   void _syncFromProject() {
     final p = widget.controller.activeProject;
     if (_loadedProjId == p.id) return;
+    _globalDebounceTimer?.cancel();
+    _globalDebounceTimer = null;
+    _hasPendingGlobalEdits = false;
     _loadedProjId = p.id;
     _styleCtrl.text = p.visualStyle;
     _paletteCtrl.text = p.colorPalette;
@@ -41,8 +47,36 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _notesCtrl.text = p.directorNotes;
   }
 
+  void _scheduleGlobalSync() {
+    _hasPendingGlobalEdits = true;
+    _globalDebounceTimer?.cancel();
+    _globalDebounceTimer = Timer(
+      const Duration(milliseconds: 250),
+      () => _flushGlobalSync(immediateSave: false),
+    );
+  }
+
+  void _flushGlobalSync({bool immediateSave = false}) {
+    _globalDebounceTimer?.cancel();
+    _globalDebounceTimer = null;
+    if (!_hasPendingGlobalEdits) return;
+    _hasPendingGlobalEdits = false;
+    final proj = widget.controller.activeProject;
+    if (_loadedProjId != null && proj.id != _loadedProjId) return;
+    widget.controller.updateActiveProject(
+      proj.copyWith(
+        visualStyle: _styleCtrl.text,
+        colorPalette: _paletteCtrl.text,
+        globalConsistencyRules: _rulesCtrl.text,
+        directorNotes: _notesCtrl.text,
+      ),
+      immediateSave: immediateSave,
+    );
+  }
+
   @override
   void dispose() {
+    _globalDebounceTimer?.cancel();
     _styleCtrl.dispose();
     _paletteCtrl.dispose();
     _rulesCtrl.dispose();
@@ -639,8 +673,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                               'Ej. Cine 35mm realista, anime clásico 90s, animación 3D estilizada...',
                           border: OutlineInputBorder(),
                         ),
-                        onChanged: (v) => widget.controller
-                            .updateActiveProject(proj.copyWith(visualStyle: v)),
+                        onChanged: (_) => _scheduleGlobalSync(),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -649,8 +682,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           labelText: 'Paleta cromática fija',
                           border: OutlineInputBorder(),
                         ),
-                        onChanged: (v) => widget.controller
-                            .updateActiveProject(proj.copyWith(colorPalette: v)),
+                        onChanged: (_) => _scheduleGlobalSync(),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -660,9 +692,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           labelText: 'Reglas globales anti-alucinación (Prompt negativo base)',
                           border: OutlineInputBorder(),
                         ),
-                        onChanged: (v) => widget.controller.updateActiveProject(
-                          proj.copyWith(globalConsistencyRules: v),
-                        ),
+                        onChanged: (_) => _scheduleGlobalSync(),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -672,8 +702,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           labelText: 'Notas generales de dirección, ritmo y sonido',
                           border: OutlineInputBorder(),
                         ),
-                        onChanged: (v) => widget.controller
-                            .updateActiveProject(proj.copyWith(directorNotes: v)),
+                        onChanged: (_) => _scheduleGlobalSync(),
                       ),
                     ],
                   ),
