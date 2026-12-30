@@ -97,6 +97,15 @@ void main() {
     expect(find.text('#01'), findsOneWidget);
     expect(find.text('Keyframe'), findsWidgets);
 
+    // Minimize left project sidebar toward the left and expand it back
+    expect(find.byKey(const Key('btn_collapse_left_sidebar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_collapse_left_sidebar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('btn_expand_left_sidebar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_expand_left_sidebar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('btn_collapse_left_sidebar')), findsOneWidget);
+
     // Switch to new Lámina (Hoja) workspace and verify caption toggle button
     await tester.tap(find.text('Lámina (Hoja)'));
     await tester.pumpAndSettle();

@@ -21,6 +21,7 @@ class StudioController extends ChangeNotifier {
   String? _filterCharacterId;
   StudioTab _activeTab = StudioTab.board;
   bool _showRuleOfThirds = false;
+  bool _showLeftSidebar = true;
   bool _showRightBibleRail = true;
   bool _showSheetCaptions = true;
   bool _isLoading = true;
@@ -33,6 +34,7 @@ class StudioController extends ChangeNotifier {
   List<StoryboardProject> get projects => _projects;
   StudioTab get activeTab => _activeTab;
   bool get showRuleOfThirds => _showRuleOfThirds;
+  bool get showLeftSidebar => _showLeftSidebar;
   bool get showRightBibleRail => _showRightBibleRail;
   bool get showSheetCaptions => _showSheetCaptions;
   bool get isLoading => _isLoading;
@@ -138,6 +140,11 @@ class StudioController extends ChangeNotifier {
 
   void toggleRuleOfThirds() {
     _showRuleOfThirds = !_showRuleOfThirds;
+    notifyListeners();
+  }
+
+  void toggleLeftSidebar() {
+    _showLeftSidebar = !_showLeftSidebar;
     notifyListeners();
   }
 

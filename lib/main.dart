@@ -195,9 +195,24 @@ class StudioShell extends StatelessWidget {
           appBar: AppBar(
             elevation: 0,
             scrolledUnderElevation: 1,
-            titleSpacing: showPermanentLeft ? 16 : 4,
+            titleSpacing: showPermanentLeft ? 8 : 4,
             title: Row(
               children: [
+                if (showPermanentLeft) ...[
+                  IconButton(
+                    key: const Key('btn_toggle_left_sidebar'),
+                    tooltip: controller.showLeftSidebar
+                        ? 'Minimizar panel de proyecto hacia la izquierda'
+                        : 'Expandir panel de proyecto',
+                    onPressed: controller.toggleLeftSidebar,
+                    icon: Icon(
+                      controller.showLeftSidebar
+                          ? Icons.menu_open
+                          : Icons.menu,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 Container(
                   width: 34,
                   height: 34,
@@ -395,18 +410,40 @@ class StudioShell extends StatelessWidget {
           body: Row(
             children: [
               if (showPermanentLeft)
-                SizedBox(
-                  width: 268,
-                  child: Material(
-                    color: cs.surface,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border:
-                            Border(right: BorderSide(color: cs.outlineVariant)),
-                      ),
-                      child: _buildLeftSidebar(context, proj, ep),
-                    ),
-                  ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.centerLeft,
+                  child: controller.showLeftSidebar
+                      ? SizedBox(
+                          key: const ValueKey('left_sidebar_expanded'),
+                          width: 268,
+                          child: Material(
+                            color: cs.surface,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                    right: BorderSide(color: cs.outlineVariant)),
+                              ),
+                              child: _buildLeftSidebar(context, proj, ep,
+                                  canCollapse: true),
+                            ),
+                          ),
+                        )
+                      : SizedBox(
+                          key: const ValueKey('left_sidebar_collapsed'),
+                          width: 48,
+                          child: Material(
+                            color: cs.surface,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                    right: BorderSide(color: cs.outlineVariant)),
+                              ),
+                              child: _buildCollapsedLeftRail(context, proj, ep),
+                            ),
+                          ),
+                        ),
                 ),
               Expanded(child: _buildActiveView()),
               if (showRightRail)
@@ -445,11 +482,73 @@ class StudioShell extends StatelessWidget {
     }
   }
 
-  Widget _buildLeftSidebar(
+  Widget _buildCollapsedLeftRail(
     BuildContext context,
     StoryboardProject proj,
     StoryEpisode activeEp,
   ) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        const SizedBox(height: 6),
+        IconButton(
+          key: const Key('btn_expand_left_sidebar'),
+          tooltip: 'Expandir árbol de proyecto y episodios',
+          onPressed: controller.toggleLeftSidebar,
+          icon: const Icon(Icons.keyboard_double_arrow_right, size: 20),
+        ),
+        const Divider(height: 8),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            itemCount: proj.episodes.length,
+            itemBuilder: (context, idx) {
+              final e = proj.episodes[idx];
+              final selected = e.id == activeEp.id;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Tooltip(
+                  message:
+                      'Ep. ${e.episodeNumber}: ${e.title} (${e.scenes.length} esc.)',
+                  child: Center(
+                    child: InkWell(
+                      onTap: () => controller.selectEpisode(e.id),
+                      borderRadius: BorderRadius.circular(16),
+                      child: CircleAvatar(
+                        radius: 15,
+                        backgroundColor:
+                            selected ? cs.primary : cs.surfaceContainerHighest,
+                        foregroundColor:
+                            selected ? cs.onPrimary : cs.onSurfaceVariant,
+                        child: Text(
+                          '${e.episodeNumber}',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        IconButton(
+          tooltip: 'Nuevo episodio',
+          onPressed: () => _showNewEpisodeDialog(context),
+          icon: const Icon(Icons.add_circle_outline, size: 20),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _buildLeftSidebar(
+    BuildContext context,
+    StoryboardProject proj,
+    StoryEpisode activeEp, {
+    bool canCollapse = false,
+  }) {
     final cs = Theme.of(context).colorScheme;
 
     return Column(
@@ -457,7 +556,7 @@ class StudioShell extends StatelessWidget {
       children: [
         // PROJECTS SELECTOR HEADER
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -484,6 +583,18 @@ class StudioShell extends StatelessWidget {
                     icon: const Icon(Icons.add, size: 15),
                     label: const Text('Nuevo', style: TextStyle(fontSize: 12)),
                   ),
+                  if (canCollapse)
+                    IconButton(
+                      key: const Key('btn_collapse_left_sidebar'),
+                      tooltip: 'Minimizar panel hacia la izquierda',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      onPressed: controller.toggleLeftSidebar,
+                      icon: const Icon(Icons.keyboard_double_arrow_left,
+                          size: 18),
+                    ),
                 ],
               ),
               const SizedBox(height: 4),

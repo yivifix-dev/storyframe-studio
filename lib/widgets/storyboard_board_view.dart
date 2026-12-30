@@ -535,17 +535,21 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
                         left: 8,
                         right: 8,
                         bottom: 8,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Wrap(
+                          spacing: 5,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 5,
+                              runSpacing: 4,
                               children: [
                                 _frameActionBtn(
                                   icon: Icons.add_photo_alternate_outlined,
                                   label: 'Keyframe',
                                   onTap: _uploadImage,
                                 ),
-                                const SizedBox(width: 5),
                                 _frameActionBtn(
                                   icon: Icons.draw_outlined,
                                   label: 'Boceto',
