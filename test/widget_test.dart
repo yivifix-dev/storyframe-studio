@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe_studio/main.dart';
+import 'package:storyframe_studio/models/storyboard_models.dart';
 import 'package:storyframe_studio/services/ai_prompt_assistant.dart';
+import 'package:storyframe_studio/services/gemini_service.dart';
 import 'package:storyframe_studio/services/seed_data.dart';
 import 'package:storyframe_studio/state/studio_controller.dart';
 
@@ -142,12 +144,31 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
+    // Add a required Verbal Identity catchphrase in Biblia del Proyecto
+    final addCpBtn = find.byKey(const Key('btn_add_catchphrase'));
+    await tester.ensureVisible(addCpBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(addCpBtn);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('input_catchphrase_phrase')),
+      'En este pueblo, [regla absurda]...',
+    );
+    await tester.tap(find.byKey(const Key('btn_save_catchphrase')));
+    await tester.pumpAndSettle();
+    expect(find.text('«En este pueblo, [regla absurda]...»'), findsOneWidget);
+
     // Switch to Guión (5 Actos) separate tab and create 5-Act episodic structure
     final scriptTab = find.text('Guión (5 Actos)');
     await tester.ensureVisible(scriptTab);
     await tester.pumpAndSettle();
     await tester.tap(scriptTab);
     await tester.pumpAndSettle();
+
+    // Verify Verbal Identity compliance pill appears in Guión toolbar
+    expect(find.byKey(const Key('chip_catchphrases_status')), findsOneWidget);
+    expect(find.text('Muletillas: 0/1'), findsOneWidget);
 
     expect(find.byKey(const Key('btn_apply_5_acts')), findsOneWidget);
     await tester.tap(find.byKey(const Key('btn_apply_5_acts')));
@@ -182,5 +203,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(promptsTab);
     await tester.pumpAndSettle();
+  });
+
+  test('StoryCatchphrase matches exact phrases and bracketed narrative formulas', () {
+    const formula = StoryCatchphrase(
+      id: 'cp-1',
+      projectId: 'p-1',
+      phrase: 'En este pueblo, [regla absurda]… menos yo',
+      category: 'Apertura / Gancho',
+      usageNote: 'Tono seco',
+      isRequiredPerEpisode: true,
+    );
+    expect(
+      formula.matchesText('En este pueblo nadie puede parpadear, menos yo.'),
+      isTrue,
+    );
+    expect(
+      formula.matchesText('Hoy vamos al parque a caminar.'),
+      isFalse,
+    );
+
+    final base = SeedData.createDemoProject();
+    final withCp = base.copyWith(catchphrases: [formula]);
+    final compact = GeminiService.buildCompactBible(withCp);
+    expect(compact, contains('IDENTIDAD VERBAL'));
+    expect(compact, contains('OBLIGATORIA'));
+    expect(compact, contains('En este pueblo'));
   });
 }

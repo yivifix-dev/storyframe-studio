@@ -370,6 +370,19 @@ class AiPromptAssistant {
           'narrative_script': actionNarrative,
           'visual_context': scene.contextText,
           'dialogue_and_sfx': scene.dialogueText,
+          if (project.activeCatchphrases
+              .where((cp) => cp.matchesText(
+                  '${scene.title} ${scene.contextText} $actionNarrative ${scene.dialogueText}'))
+              .isNotEmpty)
+            'matched_verbal_identity': project.activeCatchphrases
+                .where((cp) => cp.matchesText(
+                    '${scene.title} ${scene.contextText} $actionNarrative ${scene.dialogueText}'))
+                .map((cp) => {
+                      'phrase': cp.phrase,
+                      'category': cp.category,
+                      if (cp.usageNote.isNotEmpty) 'delivery_note': cp.usageNote,
+                    })
+                .toList(),
           'attached_audio_cues': scene.audioTracks
               .map((t) => {
                     'name': t.name,
@@ -407,6 +420,17 @@ class AiPromptAssistant {
     }
     if (scene.videoMotionNotes.trim().isNotEmpty) {
       buf.writeln('Física y micro-movimiento: ${scene.videoMotionNotes.trim()}');
+    }
+    final matchedSceneCps = project.activeCatchphrases
+        .where((cp) =>
+            cp.usageNote.isNotEmpty &&
+            cp.matchesText(
+                '${scene.title} ${scene.contextText} $actionNarrative ${scene.dialogueText}'))
+        .toList();
+    if (matchedSceneCps.isNotEmpty) {
+      for (final cp in matchedSceneCps) {
+        buf.writeln('Tono de muletilla («${cp.phrase}»): ${cp.usageNote}');
+      }
     }
     buf.writeln();
 

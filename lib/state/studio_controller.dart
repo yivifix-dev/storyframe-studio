@@ -463,6 +463,59 @@ class StudioController extends ChangeNotifier {
     updateActiveProject(proj.copyWith(props: nextProps, episodes: nextEps));
   }
 
+  StoryCatchphrase addCatchphrase({
+    required String phrase,
+    String category = 'Muletilla / Diálogo',
+    String usageNote = '',
+    String? characterId,
+    bool isRequiredPerEpisode = true,
+    bool isActive = true,
+  }) {
+    final proj = activeProject;
+    final created = StoryCatchphrase(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      phrase: phrase.trim(),
+      category: category,
+      usageNote: usageNote.trim(),
+      characterId: characterId,
+      isRequiredPerEpisode: isRequiredPerEpisode,
+      isActive: isActive,
+      sortOrder: proj.catchphrases.length,
+    );
+    updateActiveProject(
+      proj.copyWith(catchphrases: [...proj.catchphrases, created]),
+    );
+    return created;
+  }
+
+  void updateCatchphrase(StoryCatchphrase updated) {
+    final proj = activeProject;
+    final next = proj.catchphrases
+        .map((c) => c.id == updated.id ? updated : c)
+        .toList();
+    updateActiveProject(proj.copyWith(catchphrases: next));
+  }
+
+  void toggleCatchphraseActive(String catchphraseId) {
+    final proj = activeProject;
+    final next = proj.catchphrases
+        .map((c) => c.id == catchphraseId ? c.copyWith(isActive: !c.isActive) : c)
+        .toList();
+    updateActiveProject(proj.copyWith(catchphrases: next));
+  }
+
+  void deleteCatchphrase(String catchphraseId) {
+    final proj = activeProject;
+    final remaining =
+        proj.catchphrases.where((c) => c.id != catchphraseId).toList();
+    final reindexed = [
+      for (int i = 0; i < remaining.length; i++)
+        remaining[i].copyWith(sortOrder: i),
+    ];
+    updateActiveProject(proj.copyWith(catchphrases: reindexed));
+  }
+
   // ---------------------------------------------------------------------------
   // SCENES: CREATE, REORDER (DRAG & DROP), CONFIGURE DIMENSIONS, MEDIA, AUDIO
   // ---------------------------------------------------------------------------

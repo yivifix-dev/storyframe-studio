@@ -97,6 +97,186 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     super.dispose();
   }
 
+  Future<void> _editCatchphraseDialog([StoryCatchphrase? existing]) async {
+    final proj = widget.controller.activeProject;
+    final phraseCtrl = TextEditingController(text: existing?.phrase ?? '');
+    final noteCtrl = TextEditingController(text: existing?.usageNote ?? '');
+    String category = StoryConstants.catchphraseCategories
+            .contains(existing?.category)
+        ? existing!.category
+        : StoryConstants.catchphraseCategories.first;
+    String? characterId = proj.characters.any((c) => c.id == existing?.characterId)
+        ? existing?.characterId
+        : null;
+    bool isRequired = existing?.isRequiredPerEpisode ?? true;
+    bool isActive = existing?.isActive ?? true;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null
+              ? 'Nueva Muletilla / Fórmula Narrativa'
+              : 'Editar Muletilla / Fórmula'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    key: const Key('input_catchphrase_phrase'),
+                    controller: phraseCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Frase, muletilla o plantilla con [huecos]',
+                      hintText:
+                          'Ej. «En este pueblo, [regla absurda]…» o «Bajar sí, subir no»',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: category,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Categoría / Momento ideal',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: StoryConstants.catchphraseCategories
+                              .map((c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Text(c,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13)),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setLocal(() => category = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String?>(
+                          initialValue: characterId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Personaje (opcional)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('Cualquiera / Narrador',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 13)),
+                            ),
+                            ...proj.characters.map((ch) => DropdownMenuItem(
+                                  value: ch.id,
+                                  child: Text(ch.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13)),
+                                )),
+                          ],
+                          onChanged: (v) => setLocal(() => characterId = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Nota de tono / intención / cómo variarla',
+                      hintText:
+                          'Ej. Decirlo en tono seco sin dramatizar; variar el remate para no cansar.',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'Obligatoria en cada episodio (mín. 1 escena)',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Los Agentes Gemini y el verificador de Guión exigirán incluirla al menos 1 vez.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: isRequired,
+                    onChanged: (v) => setLocal(() => isRequired = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'Activa',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Desactívala temporalmente si quieres pausarla sin borrarla.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: isActive,
+                    onChanged: (v) => setLocal(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('btn_save_catchphrase'),
+              onPressed: () {
+                if (phraseCtrl.text.trim().isEmpty) return;
+                if (existing == null) {
+                  widget.controller.addCatchphrase(
+                    phrase: phraseCtrl.text,
+                    category: category,
+                    usageNote: noteCtrl.text,
+                    characterId: characterId,
+                    isRequiredPerEpisode: isRequired,
+                    isActive: isActive,
+                  );
+                } else {
+                  widget.controller.updateCatchphrase(
+                    existing.copyWith(
+                      phrase: phraseCtrl.text.trim(),
+                      category: category,
+                      usageNote: noteCtrl.text.trim(),
+                      characterId: characterId,
+                      clearCharacter: characterId == null,
+                      isRequiredPerEpisode: isRequired,
+                      isActive: isActive,
+                    ),
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _uploadRefImage(
     Future<void> Function(
       Uint8List bytes, {
@@ -826,6 +1006,250 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                         ),
                         onChanged: (_) => _scheduleGlobalSync(),
                       ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // VERBAL IDENTITY: CATCHPHRASES, NARRATIVE FORMULAS & RECURRING GAGS
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.format_quote_rounded,
+                                  color: cs.primary),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Identidad Verbal: Muletillas, Fórmulas y Gags',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 15),
+                              ),
+                            ],
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const Key('btn_add_catchphrase'),
+                            onPressed: () => _editCatchphraseDialog(),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Nueva Muletilla / Fórmula',
+                                style: TextStyle(fontSize: 12.5)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Define frases recurrentes, plantillas con [huecos] (ej. «En este pueblo, [regla absurda]…») o remates cómicos. Las marcadas como obligatorias se verifican en Guión y se inyectan en los Agentes Gemini para aparecer en al menos 1 escena por episodio.',
+                        style: TextStyle(
+                            fontSize: 12.5, color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      if (proj.catchphrases.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            'Sin muletillas ni fórmulas registradas todavía. Usa "+ Nueva Muletilla / Fórmula" para dar voz propia a tu serie.',
+                            style: TextStyle(
+                                fontSize: 12.5, color: cs.onSurfaceVariant),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: proj.catchphrases.map((cp) {
+                            final linkedChar = cp.characterId != null
+                                ? proj.findCharacter(cp.characterId!)
+                                : null;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: cp.isActive
+                                    ? cs.surfaceContainerLowest
+                                    : cs.surfaceContainerHighest
+                                        .withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: cp.isActive && cp.isRequiredPerEpisode
+                                      ? cs.primary.withValues(alpha: 0.45)
+                                      : cs.outlineVariant,
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '«${cp.phrase}»',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            decoration: cp.isActive
+                                                ? null
+                                                : TextDecoration.lineThrough,
+                                            color: cp.isActive
+                                                ? cs.onSurface
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: cs.secondaryContainer,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                cp.category,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      cs.onSecondaryContainer,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: cp.isRequiredPerEpisode
+                                                    ? const Color(0xFF059669)
+                                                        .withValues(alpha: 0.14)
+                                                    : cs.surfaceContainerHighest,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                cp.isRequiredPerEpisode
+                                                    ? '★ Obligatoria (mín. 1 escena)'
+                                                    : 'Opcional / Rotativa',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: cp.isRequiredPerEpisode
+                                                      ? const Color(0xFF059669)
+                                                      : cs.onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ),
+                                            if (linkedChar != null)
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  CircleAvatar(
+                                                    radius: 4.5,
+                                                    backgroundColor:
+                                                        parseHexColor(
+                                                            linkedChar
+                                                                .colorHex),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    linkedChar.name,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color:
+                                                          cs.onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                        if (cp.usageNote.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Tono / uso: ${cp.usageNote}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Switch(
+                                        value: cp.isActive,
+                                        onChanged: (_) => widget.controller
+                                            .toggleCatchphraseActive(cp.id),
+                                      ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Editar',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 28, minHeight: 28),
+                                            onPressed: () =>
+                                                _editCatchphraseDialog(cp),
+                                            icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 16),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Eliminar',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 28, minHeight: 28),
+                                            onPressed: () => widget.controller
+                                                .deleteCatchphrase(cp.id),
+                                            icon: Icon(Icons.delete_outline,
+                                                size: 16, color: cs.error),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
                     ],
                   ),
                 ),

@@ -153,6 +153,13 @@ class StoryConstants {
     '#059669', // Extra
   ];
 
+  static const List<String> catchphraseCategories = [
+    'Apertura / Gancho',
+    'Muletilla / Diálogo',
+    'Remate cómico',
+    'Gag recurrente',
+  ];
+
   static String romanNumeral(int n) {
     const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
     if (n >= 1 && n <= romans.length) return romans[n - 1];
@@ -1164,6 +1171,32 @@ class StoryEpisode {
     );
   }
 
+  String get combinedNarrativeCorpus {
+    final b = StringBuffer();
+    b.writeln(title);
+    b.writeln(synopsis);
+    b.writeln(episodeIdeaNotes);
+    for (final a in acts) {
+      b.writeln(a.title);
+      b.writeln(a.objective);
+      b.writeln(a.cliffhangerHook);
+      for (final beat in a.beats) {
+        b.writeln(beat.title);
+        b.writeln(beat.actionSummary);
+        b.writeln(beat.narrativeProse);
+        b.writeln(beat.dialogueText);
+        b.writeln(beat.twistOrEmotion);
+      }
+    }
+    for (final s in scenes) {
+      b.writeln(s.title);
+      b.writeln(s.contextText);
+      b.writeln(s.narrativeScript);
+      b.writeln(s.dialogueText);
+    }
+    return b.toString();
+  }
+
   Map<String, dynamic> toSupabaseRow() => {
         'id': id,
         'project_id': projectId,
@@ -1226,6 +1259,117 @@ class StoryEpisode {
   }
 }
 
+class StoryCatchphrase {
+  final String id;
+  final String projectId;
+  final String phrase; // Literal phrase or bracketed formula e.g. "En este pueblo, [regla]..."
+  final String category; // Apertura / Gancho | Muletilla / Diálogo | Remate cómico | Gag recurrente
+  final String usageNote; // Delivery/tone note
+  final String? characterId; // Optional associated character
+  final bool isRequiredPerEpisode; // Must appear in at least 1 scene per episode
+  final bool isActive;
+  final int sortOrder;
+
+  const StoryCatchphrase({
+    required this.id,
+    required this.projectId,
+    required this.phrase,
+    this.category = 'Muletilla / Diálogo',
+    this.usageNote = '',
+    this.characterId,
+    this.isRequiredPerEpisode = true,
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+
+  StoryCatchphrase copyWith({
+    String? phrase,
+    String? category,
+    String? usageNote,
+    String? characterId,
+    bool clearCharacter = false,
+    bool? isRequiredPerEpisode,
+    bool? isActive,
+    int? sortOrder,
+  }) {
+    return StoryCatchphrase(
+      id: id,
+      projectId: projectId,
+      phrase: phrase ?? this.phrase,
+      category: category ?? this.category,
+      usageNote: usageNote ?? this.usageNote,
+      characterId: clearCharacter ? null : (characterId ?? this.characterId),
+      isRequiredPerEpisode: isRequiredPerEpisode ?? this.isRequiredPerEpisode,
+      isActive: isActive ?? this.isActive,
+      sortOrder: sortOrder ?? this.sortOrder,
+    );
+  }
+
+  /// Normalizes Spanish accents/punctuation and checks whether this phrase or
+  /// bracketed formula template (e.g. `«En este pueblo, [regla absurda]…»`)
+  /// appears inside [corpus].
+  bool matchesText(String corpus) {
+    final normCorpus = _normalizeForMatch(corpus);
+    if (normCorpus.isEmpty) return false;
+
+    final raw = phrase.trim();
+    if (raw.isEmpty) return false;
+
+    // Split on bracketed placeholders like `[regla absurda]`
+    final segments = raw
+        .split(RegExp(r'\[[^\]]*\]'))
+        .map(_normalizeForMatch)
+        .where((s) => s.length >= 3)
+        .toList();
+
+    if (segments.isEmpty) {
+      final fallback = _normalizeForMatch(raw);
+      return fallback.length >= 2 && normCorpus.contains(fallback);
+    }
+    return segments.every(normCorpus.contains);
+  }
+
+  static String _normalizeForMatch(String input) {
+    var s = input.toLowerCase();
+    const map = {
+      'á': 'a',
+      'é': 'e',
+      'í': 'i',
+      'ó': 'o',
+      'ú': 'u',
+      'ü': 'u',
+      'ñ': 'n',
+    };
+    map.forEach((k, v) => s = s.replaceAll(k, v));
+    s = s.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+    return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'project_id': projectId,
+        'phrase': phrase,
+        'category': category,
+        'usage_note': usageNote,
+        'character_id': characterId,
+        'is_required_per_episode': isRequiredPerEpisode,
+        'is_active': isActive,
+        'sort_order': sortOrder,
+      };
+
+  factory StoryCatchphrase.fromMap(Map<String, dynamic> map) => StoryCatchphrase(
+        id: (map['id'] ?? '') as String,
+        projectId: (map['project_id'] ?? '') as String,
+        phrase: (map['phrase'] ?? '') as String,
+        category: (map['category'] ?? 'Muletilla / Diálogo') as String,
+        usageNote: (map['usage_note'] ?? '') as String,
+        characterId: map['character_id'] as String?,
+        isRequiredPerEpisode: (map['is_required_per_episode'] as bool?) ?? true,
+        isActive: (map['is_active'] as bool?) ?? true,
+        sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class StoryboardProject {
   final String id;
   final String title;
@@ -1241,6 +1385,7 @@ class StoryboardProject {
   final List<StoryCharacter> characters;
   final List<StoryLocation> locations;
   final List<StoryProp> props;
+  final List<StoryCatchphrase> catchphrases;
   final List<StoryEpisode> episodes;
 
   const StoryboardProject({
@@ -1259,6 +1404,7 @@ class StoryboardProject {
     this.characters = const [],
     this.locations = const [],
     this.props = const [],
+    this.catchphrases = const [],
     this.episodes = const [],
   });
 
@@ -1266,6 +1412,9 @@ class StoryboardProject {
 
   double get totalDurationSec =>
       episodes.fold<double>(0, (sum, e) => sum + e.totalDurationSec);
+
+  List<StoryCatchphrase> get activeCatchphrases =>
+      catchphrases.where((c) => c.isActive).toList();
 
   StoryCharacter? findCharacter(String id) {
     for (final c in characters) {
@@ -1303,6 +1452,7 @@ class StoryboardProject {
     List<StoryCharacter>? characters,
     List<StoryLocation>? locations,
     List<StoryProp>? props,
+    List<StoryCatchphrase>? catchphrases,
     List<StoryEpisode>? episodes,
   }) {
     return StoryboardProject(
@@ -1322,6 +1472,7 @@ class StoryboardProject {
       characters: characters ?? this.characters,
       locations: locations ?? this.locations,
       props: props ?? this.props,
+      catchphrases: catchphrases ?? this.catchphrases,
       episodes: episodes ?? this.episodes,
     );
   }
@@ -1338,6 +1489,7 @@ class StoryboardProject {
         'target_episode_duration_sec': targetEpisodeDurationSec,
         'default_act_count': defaultActCount,
         'default_aspect_ratio': defaultAspectRatio,
+        'catchphrases_json': catchphrases.map((c) => c.toMap()).toList(),
       };
 
   Map<String, dynamic> toLocalMap() => {
@@ -1371,6 +1523,17 @@ class StoryboardProject {
         parseList(map['episodes'], (m) => StoryEpisode.fromMap(m));
     eps.sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
 
+    dynamic rawCatch = map['catchphrases_json'] ?? map['catchphrases'];
+    if (rawCatch is String && rawCatch.isNotEmpty) {
+      try {
+        rawCatch = jsonDecode(rawCatch);
+      } catch (_) {
+        rawCatch = null;
+      }
+    }
+    final parsedCatch = parseList(rawCatch, StoryCatchphrase.fromMap);
+    parsedCatch.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
     return StoryboardProject(
       id: map['id'] as String,
       title: (map['title'] ?? 'Proyecto sin título') as String,
@@ -1389,6 +1552,7 @@ class StoryboardProject {
       characters: chars,
       locations: locs,
       props: prps,
+      catchphrases: parsedCatch,
       episodes: eps,
     );
   }

@@ -133,13 +133,18 @@ class AgentOrchestrator extends ChangeNotifier {
 
     final compactBible = GeminiService.buildCompactBible(project);
     final memory = GeminiService.buildRollingEpisodesMemory(project, episode);
+    final hasOpeningFormulas = project.activeCatchphrases
+        .any((c) => c.category == 'Apertura / Gancho');
+    final formulaHint = hasOpeningFormulas
+        ? '\nAprovecha las fórmulas de "Apertura / Gancho" definidas en la Identidad Verbal de la Biblia (adaptando los [huecos] al conflicto del capítulo sin copiar literal).'
+        : '';
     final userPrompt = '''
 $compactBible
 
 $memory
 
 EPISODIO ACTUAL: Ep.${episode.episodeNumber} "${episode.title}"
-PETICIÓN / SEMILLA DEL CREADOR: ${seedPrompt.trim().isEmpty ? 'Propón 5 ideas frescas y adictivas coherentes con la Biblia y sin repetir episodios previos.' : seedPrompt.trim()}
+PETICIÓN / SEMILLA DEL CREADOR: ${seedPrompt.trim().isEmpty ? 'Propón 5 ideas frescas y adictivas coherentes con la Biblia y sin repetir episodios previos.' : seedPrompt.trim()}$formulaHint
 
 Devuelve ÚNICAMENTE JSON válido con este formato exacto:
 {
@@ -242,7 +247,7 @@ $compactBible
 IDEAS A EVALUAR:
 ${ideasJson.map((m) => '#${m['index']}: ${m['title']} — ${m['premise']} | Conflicto: ${m['main_conflict']} | Giro: ${m['hook_twist']}').join('\n')}
 
-Evalúa cada idea (0-100) según: gancho inicial, ritmo para 5 actos con cliffhangers, coherencia con la Biblia y viabilidad visual en Video IA (sin mutaciones complejas). Marca las 2 mejores con "recommended": true.
+Evalúa cada idea (0-100) según: gancho inicial, ritmo para 5 actos con cliffhangers, aprovechamiento natural de la Identidad Verbal / fórmulas de la Biblia (sin sonar forzado), coherencia y viabilidad visual en Video IA (sin mutaciones complejas). Marca las 2 mejores con "recommended": true.
 Devuelve SOLO JSON exacto:
 {
   "evaluations": [
@@ -350,6 +355,12 @@ Devuelve SOLO JSON exacto:
                 : 'Episodio "${episode.title}": ${episode.synopsis}'));
 
     final actCount = project.defaultActCount.clamp(3, 6);
+    final requiredCps = project.activeCatchphrases
+        .where((c) => c.isRequiredPerEpisode)
+        .toList();
+    final verbalRule = requiredCps.isNotEmpty && singleActToRegenerate == null
+        ? '\nREGLA DE IDENTIDAD VERBAL: Integra de forma natural en el diálogo o voz en off de AL MENOS 1 beat/escena cada frase/fórmula marcada como OBLIGATORIA en la Biblia (adaptando los [huecos] al capítulo; NO las repitas mecánicamente en todas las escenas).'
+        : '';
     final singleActInstruction = singleActToRegenerate != null
         ? '''
 MODO REGENERACIÓN DE UN SOLO ACTO (ahorro de tokens):
@@ -361,7 +372,7 @@ Construye exactamente $actCount ACTOS siguiendo el estilo narrativo episódico d
 - Acto I: Presenta el conflicto principal del episodio y pone en marcha las subtramas.
 - Actos II, III y IV (si hay 5 actos): Desarrollan la investigación/pruebas, complican los problemas y elevan la tensión. Cada acto termina con un giro o cliffhanger menor.
 - Último Acto (Acto V o IV): Contiene el clímax del episodio, resuelve la trama semanal y deja una puerta abierta/gancho al siguiente capítulo.
-Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).
+Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).$verbalRule
 ''';
 
     final userPrompt = '''

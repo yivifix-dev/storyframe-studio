@@ -387,6 +387,21 @@ class GeminiService {
         b.writeln('- id="${p.id}" | ${p.name}: ${p.visualDescription}');
       }
     }
+    final activeCps = project.activeCatchphrases;
+    if (activeCps.isNotEmpty) {
+      b.writeln(
+          'IDENTIDAD VERBAL (MULETILLAS, FÓRMULAS Y GAGS — adapta los [huecos] al capítulo sin sonar repetitivo):');
+      for (final cp in activeCps) {
+        final ch = cp.characterId != null
+            ? project.findCharacter(cp.characterId!)
+            : null;
+        final reqTag =
+            cp.isRequiredPerEpisode ? 'OBLIGATORIA mín. 1 escena' : 'Opcional/Rotativa';
+        final who = ch != null ? ' · ${ch.name}' : '';
+        final note = cp.usageNote.isNotEmpty ? ' · Tono: ${cp.usageNote}' : '';
+        b.writeln('- [$reqTag | ${cp.category}$who] «${cp.phrase}»$note');
+      }
+    }
     return b.toString().trim();
   }
 

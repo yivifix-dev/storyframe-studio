@@ -441,6 +441,7 @@ create table if not exists public.sb_projects (
   narrative_style_guide text not null default '',
   target_episode_duration_sec numeric not null default 120.0,
   default_act_count integer not null default 5,
+  catchphrases_json jsonb not null default '[]'::jsonb,
   default_aspect_ratio text not null default '16:9',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

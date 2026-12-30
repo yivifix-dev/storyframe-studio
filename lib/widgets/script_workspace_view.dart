@@ -340,6 +340,42 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  if (proj.activeCatchphrases.isNotEmpty) ...[
+                    const Text(
+                      'Insertar muletilla / fórmula de la Biblia:',
+                      style:
+                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: proj.activeCatchphrases.map((cp) {
+                        return ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(
+                            cp.isRequiredPerEpisode
+                                ? Icons.star_rounded
+                                : Icons.format_quote,
+                            size: 14,
+                          ),
+                          label: Text(
+                            cp.phrase,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onPressed: () {
+                            final current = dialogCtrl.text.trim();
+                            dialogCtrl.text = current.isEmpty
+                                ? cp.phrase
+                                : '$current\n${cp.phrase}';
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   TextField(
                     controller: dialogCtrl,
                     maxLines: 3,
@@ -558,6 +594,122 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
     return b.toString().trim();
   }
 
+  Future<void> _showCatchphrasesChecklistDialog(
+    StoryboardProject proj,
+    StoryEpisode ep,
+  ) async {
+    final active = proj.activeCatchphrases;
+    final corpus = ep.combinedNarrativeCorpus;
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Identidad Verbal del Episodio'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Verifica qué muletillas, fórmulas o gags de tu Biblia ya aparecen en al menos 1 Beat o Escena de Ep. ${ep.episodeNumber}.',
+                    style:
+                        TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  ...active.map((cp) {
+                    final included = cp.matchesText(corpus);
+                    final color = included
+                        ? const Color(0xFF059669)
+                        : (cp.isRequiredPerEpisode
+                            ? const Color(0xFFD97706)
+                            : cs.onSurfaceVariant);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: included
+                              ? const Color(0xFF059669).withValues(alpha: 0.5)
+                              : cs.outlineVariant,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            included
+                                ? Icons.check_circle
+                                : (cp.isRequiredPerEpisode
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.radio_button_unchecked),
+                            size: 18,
+                            color: color,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '«${cp.phrase}»',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13),
+                                ),
+                                Text(
+                                  '${cp.category} · ${cp.isRequiredPerEpisode ? "Obligatoria" : "Opcional"}${cp.usageNote.isNotEmpty ? " · ${cp.usageNote}" : ""}',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: cs.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Copiar frase',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: cp.phrase));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content:
+                                      Text('Copiada: «${cp.phrase}»'),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy, size: 16),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                widget.controller.setTab(StudioTab.bible);
+              },
+              child: const Text('Editar en Biblia'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -565,6 +717,17 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
     final ep = widget.controller.activeEpisode;
     final acts = List<StoryAct>.from(ep.acts)
       ..sort((a, b) => a.actNumber.compareTo(b.actNumber));
+
+    final activeCatchphrases = proj.activeCatchphrases;
+    final requiredCatchphrases =
+        activeCatchphrases.where((c) => c.isRequiredPerEpisode).toList();
+    final corpus = activeCatchphrases.isEmpty ? '' : ep.combinedNarrativeCorpus;
+    final matchedRequired =
+        requiredCatchphrases.where((c) => c.matchesText(corpus)).length;
+    final matchedAll =
+        activeCatchphrases.where((c) => c.matchesText(corpus)).length;
+    final allReqMet = requiredCatchphrases.isEmpty ||
+        matchedRequired >= requiredCatchphrases.length;
 
     return Column(
       children: [
@@ -620,6 +783,34 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
+                  if (activeCatchphrases.isNotEmpty)
+                    ActionChip(
+                      key: const Key('chip_catchphrases_status'),
+                      visualDensity: VisualDensity.compact,
+                      avatar: Icon(
+                        allReqMet
+                            ? Icons.check_circle_outline
+                            : Icons.format_quote_rounded,
+                        size: 16,
+                        color: allReqMet
+                            ? const Color(0xFF059669)
+                            : const Color(0xFFD97706),
+                      ),
+                      label: Text(
+                        requiredCatchphrases.isNotEmpty
+                            ? 'Muletillas: $matchedRequired/${requiredCatchphrases.length}'
+                            : 'Muletillas: $matchedAll/${activeCatchphrases.length}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: allReqMet
+                              ? const Color(0xFF059669)
+                              : const Color(0xFFD97706),
+                        ),
+                      ),
+                      onPressed: () =>
+                          _showCatchphrasesChecklistDialog(proj, ep),
+                    ),
                 ],
               ),
               Wrap(
