@@ -96,5 +96,18 @@ void main() {
     expect(find.text('Nueva Escena'), findsOneWidget);
     expect(find.text('#01'), findsOneWidget);
     expect(find.text('Keyframe'), findsWidgets);
+
+    // Switch to new Lámina (Hoja) workspace and verify caption toggle button
+    await tester.tap(find.text('Lámina (Hoja)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ocultar textos'), findsOneWidget);
+    expect(find.textContaining('1. Plano general panorámico'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_toggle_sheet_captions')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ver textos'), findsOneWidget);
+    expect(find.textContaining('1. Plano general panorámico'), findsNothing);
   });
 }

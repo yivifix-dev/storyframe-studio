@@ -6,6 +6,7 @@ import 'widgets/procedural_sketch_art.dart';
 import 'widgets/project_bible_view.dart';
 import 'widgets/script_ai_view.dart';
 import 'widgets/storyboard_board_view.dart';
+import 'widgets/storyboard_sheet_view.dart';
 import 'widgets/supabase_sync_dialog.dart';
 import 'widgets/timeline_animatic_view.dart';
 
@@ -342,6 +343,11 @@ class StudioShell extends StatelessWidget {
                               label: Text('Tablero Storyboard'),
                             ),
                             ButtonSegment(
+                              value: StudioTab.sheet,
+                              icon: Icon(Icons.view_module_outlined, size: 16),
+                              label: Text('Lámina (Hoja)'),
+                            ),
+                            ButtonSegment(
                               value: StudioTab.scriptAi,
                               icon: Icon(Icons.auto_awesome_outlined, size: 16),
                               label: Text('Guión & Prompt IA'),
@@ -373,6 +379,9 @@ class StudioShell extends StatelessWidget {
                   destinations: const [
                     NavigationDestination(
                         icon: Icon(Icons.grid_view_outlined), label: 'Tablero'),
+                    NavigationDestination(
+                        icon: Icon(Icons.view_module_outlined),
+                        label: 'Lámina'),
                     NavigationDestination(
                         icon: Icon(Icons.auto_awesome_outlined),
                         label: 'Guión IA'),
@@ -425,6 +434,8 @@ class StudioShell extends StatelessWidget {
     switch (controller.activeTab) {
       case StudioTab.board:
         return StoryboardBoardView(controller: controller);
+      case StudioTab.sheet:
+        return StoryboardSheetView(controller: controller);
       case StudioTab.scriptAi:
         return ScriptAiView(controller: controller);
       case StudioTab.bible:

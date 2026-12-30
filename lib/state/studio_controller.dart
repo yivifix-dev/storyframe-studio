@@ -8,7 +8,7 @@ import '../services/audio_service.dart';
 import '../services/seed_data.dart';
 import '../services/supabase_sync_service.dart';
 
-enum StudioTab { board, scriptAi, bible, timeline }
+enum StudioTab { board, sheet, scriptAi, bible, timeline }
 
 class StudioController extends ChangeNotifier {
   final SupabaseSyncService syncService = SupabaseSyncService();
@@ -22,6 +22,7 @@ class StudioController extends ChangeNotifier {
   StudioTab _activeTab = StudioTab.board;
   bool _showRuleOfThirds = false;
   bool _showRightBibleRail = true;
+  bool _showSheetCaptions = true;
   bool _isLoading = true;
 
   SyncStatusState _syncState = SyncStatusState.localOnly;
@@ -33,6 +34,7 @@ class StudioController extends ChangeNotifier {
   StudioTab get activeTab => _activeTab;
   bool get showRuleOfThirds => _showRuleOfThirds;
   bool get showRightBibleRail => _showRightBibleRail;
+  bool get showSheetCaptions => _showSheetCaptions;
   bool get isLoading => _isLoading;
   String? get filterCharacterId => _filterCharacterId;
   SyncStatusState get syncState => _syncState;
@@ -141,6 +143,11 @@ class StudioController extends ChangeNotifier {
 
   void toggleRightBibleRail() {
     _showRightBibleRail = !_showRightBibleRail;
+    notifyListeners();
+  }
+
+  void toggleSheetCaptions() {
+    _showSheetCaptions = !_showSheetCaptions;
     notifyListeners();
   }
 

@@ -55,18 +55,20 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: StoryFrame Studio v1.0.0 (Windows x64)
+          tag_name: v1.1.0
+          name: StoryFrame Studio v1.1.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.1.0 — Escritorio Windows (x64)
 
-            Aplicación de escritorio compilada en **Flutter & Dart** con sincronización híbrida **Local + Supabase** para crear Storyboards orientados a generación de imágenes/videos con IA y Agentes de IA.
+            Novedades en v1.1.0:
+            - Nuevo espacio de trabajo **Lámina (Hoja)** para ver todos los recuadros juntos en una misma vista limpia con **círculos numerados en la esquina superior izquierda** de cada cuadro.
+            - Botón **Ocultar textos / Ver textos** para mostrar u ocultar las descripciones debajo de los cuadros al instante.
+            - Selector de densidad (3 a 6 cuadros por fila), vista por **Episodio** o **Todo el proyecto**, modo **Cuadros 16:9** o **Proporción real**, y reordenamiento por arrastrar y soltar.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.
             2. Descomprime toda la carpeta (mantén los archivos `.dll` y la carpeta `data/` junto al `.exe`).
             3. Ejecuta **`storyframe_studio.exe`**.
-            4. Para activar la nube, pulsa **Local / Nube** dentro de la app, copia el SQL para tu nuevo proyecto de Supabase e ingresa tu URL y Anon Key.
           files: |
             dist/StoryFrame-Studio-Windows-x64.zip
