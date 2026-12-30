@@ -20,6 +20,20 @@ class AgentOrchestrator extends ChangeNotifier {
     for (final s in AgentStageId.values) s: AgentStepStatus.idle,
   };
 
+  List<AiAgentSession> _sessions = [];
+  String? _activeSessionId;
+  String _currentProjectId = '';
+  String _currentEpisodeId = '';
+  String _seedPrompt = '';
+
+  /// Invoked whenever AI session data changes so StudioController persists it
+  /// into the active StoryEpisode (local storage + Supabase).
+  void Function(
+    List<AiAgentSession> sessions,
+    String? activeSessionId, {
+    bool immediateSave,
+  })? onSessionsChanged;
+
   List<EpisodeIdea> _ideas = [];
   final List<AgentRunLogEntry> _logs = [];
   TokenUsage _sessionUsage = const TokenUsage();
@@ -34,6 +48,19 @@ class AgentOrchestrator extends ChangeNotifier {
   Map<AgentStageId, AgentStepStatus> get statuses => Map.unmodifiable(_statuses);
   AgentStepStatus statusOf(AgentStageId stage) =>
       _statuses[stage] ?? AgentStepStatus.idle;
+  List<AiAgentSession> get sessions => List.unmodifiable(_sessions);
+  String? get activeSessionId => _activeSessionId;
+  String get currentEpisodeId => _currentEpisodeId;
+  String get seedPrompt => _seedPrompt;
+
+  AiAgentSession? get activeSession {
+    if (_activeSessionId == null) return null;
+    for (final s in _sessions) {
+      if (s.id == _activeSessionId) return s;
+    }
+    return null;
+  }
+
   List<EpisodeIdea> get ideas => List.unmodifiable(_ideas);
   List<AgentRunLogEntry> get logs => List.unmodifiable(_logs);
   TokenUsage get sessionUsage => _sessionUsage;
@@ -43,6 +70,179 @@ class AgentOrchestrator extends ChangeNotifier {
       _isBatchRunning;
   int get imageProgressDone => _imageProgressDone;
   int get imageProgressTotal => _imageProgressTotal;
+
+  // ---------------------------------------------------------------------------
+  // AI SESSIONS MANAGEMENT (PERSISTENT PER EPISODE)
+  // ---------------------------------------------------------------------------
+  void loadForEpisode(StoryEpisode episode) {
+    _currentProjectId = episode.projectId;
+    _currentEpisodeId = episode.id;
+    _sessions = List<AiAgentSession>.from(episode.aiSessions);
+
+    String? targetId = episode.activeAiSessionId;
+    if (targetId == null || !_sessions.any((s) => s.id == targetId)) {
+      targetId = _sessions.isNotEmpty ? _sessions.first.id : null;
+    }
+    _activeSessionId = targetId;
+    _applySessionToWorkingState(activeSession);
+    notifyListeners();
+  }
+
+  void _applySessionToWorkingState(AiAgentSession? session) {
+    for (final s in AgentStageId.values) {
+      final restored = session?.statuses[s] ?? AgentStepStatus.idle;
+      _statuses[s] =
+          restored == AgentStepStatus.running ? AgentStepStatus.idle : restored;
+    }
+    _ideas = session != null ? List<EpisodeIdea>.from(session.ideas) : [];
+    _logs
+      ..clear()
+      ..addAll(session?.logs ?? const []);
+    _sessionUsage = session?.usage ?? const TokenUsage();
+    _seedPrompt = session?.seedPrompt ?? '';
+    if (session != null &&
+        (session.ideas.isNotEmpty || session.logs.isNotEmpty)) {
+      _currentActivity =
+          'Sesión "${session.title}" cargada (${session.ideas.length} ideas · ${session.usage.totalTokens} tokens).';
+    } else if (session != null) {
+      _currentActivity = 'Sesión "${session.title}" lista para ejecutar agentes.';
+    } else {
+      _currentActivity = 'Listo para ejecutar agentes Gemini.';
+    }
+  }
+
+  int _nextSessionNumber() {
+    int n = _sessions.length + 1;
+    while (_sessions.any((s) => s.title.trim() == 'Sesión #$n')) {
+      n++;
+    }
+    return n;
+  }
+
+  AiAgentSession _ensureActiveSession() {
+    final existing = activeSession;
+    if (existing != null) return existing;
+    final now = DateTime.now();
+    final created = AiAgentSession(
+      id: _uuid.v4(),
+      projectId: _currentProjectId,
+      episodeId: _currentEpisodeId,
+      title: 'Sesión #${_nextSessionNumber()}',
+      createdAt: now,
+      updatedAt: now,
+      seedPrompt: _seedPrompt,
+      statuses: Map<AgentStageId, AgentStepStatus>.from(_statuses),
+      ideas: List<EpisodeIdea>.from(_ideas),
+      logs: List<AgentRunLogEntry>.from(_logs),
+      usage: _sessionUsage,
+    );
+    _sessions = [..._sessions, created];
+    _activeSessionId = created.id;
+    return created;
+  }
+
+  void _persistCurrentSession({bool immediateSave = true}) {
+    final current = _ensureActiveSession();
+    final updated = current.copyWith(
+      updatedAt: DateTime.now(),
+      seedPrompt: _seedPrompt,
+      statuses: Map<AgentStageId, AgentStepStatus>.from(_statuses),
+      ideas: List<EpisodeIdea>.from(_ideas),
+      logs: List<AgentRunLogEntry>.from(_logs),
+      usage: _sessionUsage,
+    );
+    _sessions =
+        _sessions.map((s) => s.id == updated.id ? updated : s).toList();
+    onSessionsChanged?.call(
+      List<AiAgentSession>.from(_sessions),
+      _activeSessionId,
+      immediateSave: immediateSave,
+    );
+  }
+
+  AiAgentSession createNewSession({String? title}) {
+    final now = DateTime.now();
+    final cleanTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : 'Sesión #${_nextSessionNumber()}';
+    final created = AiAgentSession(
+      id: _uuid.v4(),
+      projectId: _currentProjectId,
+      episodeId: _currentEpisodeId,
+      title: cleanTitle,
+      createdAt: now,
+      updatedAt: now,
+      statuses: AiAgentSession.defaultStatuses(),
+    );
+    _sessions = [..._sessions, created];
+    _activeSessionId = created.id;
+    _applySessionToWorkingState(created);
+    onSessionsChanged?.call(
+      List<AiAgentSession>.from(_sessions),
+      _activeSessionId,
+      immediateSave: true,
+    );
+    notifyListeners();
+    return created;
+  }
+
+  void selectSession(String sessionId) {
+    if (_activeSessionId == sessionId) return;
+    final target = _sessions.where((s) => s.id == sessionId).firstOrNull;
+    if (target == null) return;
+    _activeSessionId = target.id;
+    _applySessionToWorkingState(target);
+    onSessionsChanged?.call(
+      List<AiAgentSession>.from(_sessions),
+      _activeSessionId,
+      immediateSave: true,
+    );
+    notifyListeners();
+  }
+
+  void renameSession(String sessionId, String newTitle) {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    bool changed = false;
+    _sessions = _sessions.map((s) {
+      if (s.id != sessionId) return s;
+      changed = true;
+      return s.copyWith(title: trimmed, updatedAt: DateTime.now());
+    }).toList();
+    if (!changed) return;
+    onSessionsChanged?.call(
+      List<AiAgentSession>.from(_sessions),
+      _activeSessionId,
+      immediateSave: true,
+    );
+    notifyListeners();
+  }
+
+  void deleteSession(String sessionId) {
+    if (!_sessions.any((s) => s.id == sessionId)) return;
+    _sessions = _sessions.where((s) => s.id != sessionId).toList();
+    if (_activeSessionId == sessionId) {
+      _activeSessionId = _sessions.isNotEmpty ? _sessions.last.id : null;
+      _applySessionToWorkingState(activeSession);
+    }
+    onSessionsChanged?.call(
+      List<AiAgentSession>.from(_sessions),
+      _activeSessionId,
+      immediateSave: true,
+    );
+    notifyListeners();
+  }
+
+  void updateSeedPrompt(String prompt, {bool immediateSave = false}) {
+    if (_seedPrompt == prompt) return;
+    final hadSession = _activeSessionId != null;
+    _seedPrompt = prompt;
+    if (!hadSession && prompt.trim().isEmpty) return;
+    _persistCurrentSession(immediateSave: immediateSave);
+    if (!hadSession) {
+      notifyListeners();
+    }
+  }
 
   EpisodeIdea? get selectedIdea {
     for (final idea in _ideas) {
@@ -55,6 +255,7 @@ class AgentOrchestrator extends ChangeNotifier {
     _ideas = _ideas
         .map((i) => i.copyWith(selected: i.id == ideaId))
         .toList();
+    _persistCurrentSession(immediateSave: true);
     notifyListeners();
   }
 
@@ -72,6 +273,7 @@ class AgentOrchestrator extends ChangeNotifier {
     ];
     _statuses[AgentStageId.ideator] = AgentStepStatus.completed;
     _statuses[AgentStageId.critic] = AgentStepStatus.completed;
+    _persistCurrentSession(immediateSave: true);
     notifyListeners();
   }
 
@@ -85,6 +287,9 @@ class AgentOrchestrator extends ChangeNotifier {
     _logs.clear();
     _sessionUsage = const TokenUsage();
     _currentActivity = 'Historial y contador de tokens reiniciados.';
+    if (_activeSessionId != null) {
+      _persistCurrentSession(immediateSave: true);
+    }
     notifyListeners();
   }
 
@@ -114,6 +319,7 @@ class AgentOrchestrator extends ChangeNotifier {
     if (_logs.length > 100) {
       _logs.removeRange(100, _logs.length);
     }
+    _persistCurrentSession(immediateSave: true);
     notifyListeners();
   }
 
@@ -127,6 +333,10 @@ class AgentOrchestrator extends ChangeNotifier {
   }) async {
     const stage = AgentStageId.ideator;
     final model = gemini.config.fastModel;
+    _currentProjectId = project.id;
+    _currentEpisodeId = episode.id;
+    _seedPrompt = seedPrompt;
+    _ensureActiveSession();
     _statuses[stage] = AgentStepStatus.running;
     _currentActivity = 'Agente 1 (Ideador) generando propuestas de episodio...';
     notifyListeners();
@@ -744,6 +954,7 @@ Devuelve SOLO JSON válido:
       _statuses[AgentStageId.screenwriter] = AgentStepStatus.completed;
       _currentActivity =
           'Agente 4 creó ${createdScenes.length} escenas listas en el Storyboard.';
+      _persistCurrentSession(immediateSave: true);
       return createdScenes;
     } catch (e) {
       _statuses[stage] = AgentStepStatus.error;
@@ -903,6 +1114,7 @@ $prompt
       _currentActivity = _cancelRequested
           ? 'Lote detenido por el usuario ($successCount/$_imageProgressTotal imágenes generadas).'
           : 'Lote completado: $successCount keyframes generados.';
+      _persistCurrentSession(immediateSave: true);
       return successCount;
     } finally {
       _isBatchRunning = false;

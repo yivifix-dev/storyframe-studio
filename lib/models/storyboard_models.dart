@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'agent_models.dart';
+
 class AspectPreset {
   final String code;
   final String label;
@@ -1100,6 +1102,8 @@ class StoryEpisode {
   final int gridColumns;
   final List<StoryAct> acts;
   final List<StoryScene> scenes;
+  final List<AiAgentSession> aiSessions;
+  final String? activeAiSessionId;
 
   const StoryEpisode({
     required this.id,
@@ -1112,6 +1116,8 @@ class StoryEpisode {
     this.gridColumns = 3,
     this.acts = const [],
     this.scenes = const [],
+    this.aiSessions = const [],
+    this.activeAiSessionId,
   });
 
   double get totalDurationSec =>
@@ -1156,6 +1162,9 @@ class StoryEpisode {
     int? gridColumns,
     List<StoryAct>? acts,
     List<StoryScene>? scenes,
+    List<AiAgentSession>? aiSessions,
+    String? activeAiSessionId,
+    bool clearActiveAiSession = false,
   }) {
     return StoryEpisode(
       id: id,
@@ -1168,6 +1177,10 @@ class StoryEpisode {
       gridColumns: gridColumns ?? this.gridColumns,
       acts: acts ?? this.acts,
       scenes: scenes ?? this.scenes,
+      aiSessions: aiSessions ?? this.aiSessions,
+      activeAiSessionId: clearActiveAiSession
+          ? null
+          : (activeAiSessionId ?? this.activeAiSessionId),
     );
   }
 
@@ -1207,6 +1220,8 @@ class StoryEpisode {
         'continuity_summary': continuitySummary,
         'grid_columns': gridColumns,
         'acts_json': acts.map((a) => a.toMap()).toList(),
+        'ai_sessions_json': aiSessions.map((s) => s.toMap()).toList(),
+        'active_ai_session_id': activeAiSessionId,
       };
 
   Map<String, dynamic> toLocalMap() => {
@@ -1244,6 +1259,27 @@ class StoryEpisode {
         : <StoryAct>[];
     parsedActs.sort((a, b) => a.actNumber.compareTo(b.actNumber));
 
+    dynamic rawSessions = map['ai_sessions_json'] ?? map['ai_sessions'];
+    if (rawSessions is String && rawSessions.isNotEmpty) {
+      try {
+        rawSessions = jsonDecode(rawSessions);
+      } catch (_) {
+        rawSessions = null;
+      }
+    }
+    final parsedSessions = rawSessions is List
+        ? rawSessions
+            .whereType<Map<String, dynamic>>()
+            .map(AiAgentSession.fromMap)
+            .toList()
+        : <AiAgentSession>[];
+
+    final rawActiveSessionId = map['active_ai_session_id']?.toString();
+    final validActiveSessionId = (rawActiveSessionId != null &&
+            parsedSessions.any((s) => s.id == rawActiveSessionId))
+        ? rawActiveSessionId
+        : (parsedSessions.isNotEmpty ? parsedSessions.first.id : null);
+
     return StoryEpisode(
       id: map['id'] as String,
       projectId: map['project_id'] as String,
@@ -1255,6 +1291,8 @@ class StoryEpisode {
       gridColumns: (map['grid_columns'] as num?)?.toInt() ?? 3,
       acts: parsedActs,
       scenes: parsedScenes,
+      aiSessions: parsedSessions,
+      activeAiSessionId: validActiveSessionId,
     );
   }
 }

@@ -125,6 +125,34 @@ class EpisodeIdea {
       selected: selected ?? this.selected,
     );
   }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'premise': premise,
+        'main_conflict': mainConflict,
+        'hook_twist': hookTwist,
+        'critic_score': criticScore,
+        'critic_notes': criticNotes,
+        'ai_feasibility': aiFeasibility,
+        'recommended': recommended,
+        'selected': selected,
+      };
+
+  factory EpisodeIdea.fromMap(Map<String, dynamic> map) {
+    return EpisodeIdea(
+      id: (map['id'] ?? '').toString(),
+      title: (map['title'] ?? '').toString(),
+      premise: (map['premise'] ?? '').toString(),
+      mainConflict: (map['main_conflict'] ?? '').toString(),
+      hookTwist: (map['hook_twist'] ?? '').toString(),
+      criticScore: (map['critic_score'] as num?)?.toInt(),
+      criticNotes: (map['critic_notes'] ?? '').toString(),
+      aiFeasibility: (map['ai_feasibility'] ?? '').toString(),
+      recommended: map['recommended'] == true,
+      selected: map['selected'] == true,
+    );
+  }
 }
 
 class TokenUsage {
@@ -145,6 +173,20 @@ class TokenUsage {
         outputTokens: outputTokens + other.outputTokens,
         cachedTokens: cachedTokens + other.cachedTokens,
       );
+
+  Map<String, dynamic> toMap() => {
+        'input_tokens': inputTokens,
+        'output_tokens': outputTokens,
+        'cached_tokens': cachedTokens,
+      };
+
+  factory TokenUsage.fromMap(Map<String, dynamic> map) {
+    return TokenUsage(
+      inputTokens: (map['input_tokens'] as num?)?.toInt() ?? 0,
+      outputTokens: (map['output_tokens'] as num?)?.toInt() ?? 0,
+      cachedTokens: (map['cached_tokens'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class AgentRunLogEntry {
@@ -167,4 +209,181 @@ class AgentRunLogEntry {
     this.contextSnapshot,
     this.isError = false,
   });
+
+  Map<String, dynamic> toMap() {
+    String? trimmedContext = contextSnapshot;
+    if (trimmedContext != null && trimmedContext.length > 12000) {
+      trimmedContext = '${trimmedContext.substring(0, 12000)}\n... [truncado]';
+    }
+    return {
+      'timestamp': timestamp.toIso8601String(),
+      'stage': stage.name,
+      'agent_label': agentLabel,
+      'model_used': modelUsed,
+      'message': message,
+      'usage': usage.toMap(),
+      'context_snapshot': trimmedContext,
+      'is_error': isError,
+    };
+  }
+
+  factory AgentRunLogEntry.fromMap(Map<String, dynamic> map) {
+    final stageName = (map['stage'] ?? '').toString();
+    final parsedStage = AgentStageId.values.firstWhere(
+      (s) => s.name == stageName,
+      orElse: () => AgentStageId.ideator,
+    );
+    final rawUsage = map['usage'];
+    return AgentRunLogEntry(
+      timestamp: DateTime.tryParse((map['timestamp'] ?? '').toString()) ??
+          DateTime.now(),
+      stage: parsedStage,
+      agentLabel: (map['agent_label'] ?? '').toString(),
+      modelUsed: (map['model_used'] ?? '').toString(),
+      message: (map['message'] ?? '').toString(),
+      usage: rawUsage is Map<String, dynamic>
+          ? TokenUsage.fromMap(rawUsage)
+          : const TokenUsage(),
+      contextSnapshot: map['context_snapshot']?.toString(),
+      isError: map['is_error'] == true,
+    );
+  }
 }
+
+/// Persistent AI Agent working session attached to an episode.
+/// Stores all generated ideas, critic evaluations, stage statuses, activity
+/// logs, seed prompt, and cumulative token usage so nothing is lost on restart.
+class AiAgentSession {
+  final String id;
+  final String projectId;
+  final String episodeId;
+  final String title;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final String seedPrompt;
+  final Map<AgentStageId, AgentStepStatus> statuses;
+  final List<EpisodeIdea> ideas;
+  final List<AgentRunLogEntry> logs;
+  final TokenUsage usage;
+
+  const AiAgentSession({
+    required this.id,
+    required this.projectId,
+    required this.episodeId,
+    required this.title,
+    required this.createdAt,
+    required this.updatedAt,
+    this.seedPrompt = '',
+    this.statuses = const {},
+    this.ideas = const [],
+    this.logs = const [],
+    this.usage = const TokenUsage(),
+  });
+
+  static Map<AgentStageId, AgentStepStatus> defaultStatuses() => {
+        for (final s in AgentStageId.values) s: AgentStepStatus.idle,
+      };
+
+  AiAgentSession copyWith({
+    String? title,
+    DateTime? updatedAt,
+    String? seedPrompt,
+    Map<AgentStageId, AgentStepStatus>? statuses,
+    List<EpisodeIdea>? ideas,
+    List<AgentRunLogEntry>? logs,
+    TokenUsage? usage,
+  }) {
+    return AiAgentSession(
+      id: id,
+      projectId: projectId,
+      episodeId: episodeId,
+      title: title ?? this.title,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      seedPrompt: seedPrompt ?? this.seedPrompt,
+      statuses: statuses ?? this.statuses,
+      ideas: ideas ?? this.ideas,
+      logs: logs ?? this.logs,
+      usage: usage ?? this.usage,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'project_id': projectId,
+        'episode_id': episodeId,
+        'title': title,
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+        'seed_prompt': seedPrompt,
+        'statuses': {
+          for (final entry in statuses.entries)
+            entry.key.name: entry.value == AgentStepStatus.running
+                ? AgentStepStatus.idle.name
+                : entry.value.name,
+        },
+        'ideas': ideas.map((i) => i.toMap()).toList(),
+        'logs': logs.take(100).map((l) => l.toMap()).toList(),
+        'usage': usage.toMap(),
+      };
+
+  factory AiAgentSession.fromMap(Map<String, dynamic> map) {
+    final parsedStatuses = defaultStatuses();
+    final rawStatuses = map['statuses'];
+    if (rawStatuses is Map) {
+      for (final entry in rawStatuses.entries) {
+        final stage = AgentStageId.values
+            .where((s) => s.name == entry.key.toString())
+            .firstOrNull;
+        if (stage == null) continue;
+        final statusVal = AgentStepStatus.values
+            .where((st) => st.name == entry.value.toString())
+            .firstOrNull;
+        if (statusVal != null) {
+          // Never restore a stale running spinner from disk
+          parsedStatuses[stage] = statusVal == AgentStepStatus.running
+              ? AgentStepStatus.idle
+              : statusVal;
+        }
+      }
+    }
+
+    final rawIdeas = map['ideas'];
+    final parsedIdeas = rawIdeas is List
+        ? rawIdeas
+            .whereType<Map<String, dynamic>>()
+            .map(EpisodeIdea.fromMap)
+            .toList()
+        : <EpisodeIdea>[];
+
+    final rawLogs = map['logs'];
+    final parsedLogs = rawLogs is List
+        ? rawLogs
+            .whereType<Map<String, dynamic>>()
+            .map(AgentRunLogEntry.fromMap)
+            .toList()
+        : <AgentRunLogEntry>[];
+
+    final rawUsage = map['usage'];
+    final now = DateTime.now();
+
+    return AiAgentSession(
+      id: (map['id'] ?? '').toString(),
+      projectId: (map['project_id'] ?? '').toString(),
+      episodeId: (map['episode_id'] ?? '').toString(),
+      title: (map['title'] ?? 'Sesión IA').toString(),
+      createdAt:
+          DateTime.tryParse((map['created_at'] ?? '').toString()) ?? now,
+      updatedAt:
+          DateTime.tryParse((map['updated_at'] ?? '').toString()) ?? now,
+      seedPrompt: (map['seed_prompt'] ?? '').toString(),
+      statuses: parsedStatuses,
+      ideas: parsedIdeas,
+      logs: parsedLogs,
+      usage: rawUsage is Map<String, dynamic>
+          ? TokenUsage.fromMap(rawUsage)
+          : const TokenUsage(),
+    );
+  }
+}
+

@@ -190,6 +190,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Sala de Control — 5 Agentes Gemini'), findsOneWidget);
+    expect(find.byKey(const Key('btn_new_ai_session')), findsOneWidget);
+
+    // Create two AI sessions and verify dropdown switcher appears without overflow
+    await tester.tap(find.byKey(const Key('btn_new_ai_session')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dropdown_ai_sessions')), findsOneWidget);
+    expect(find.byKey(const Key('btn_rename_ai_session')), findsOneWidget);
+    expect(find.byKey(const Key('btn_delete_ai_session')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_new_ai_session')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sesión #2 · 0 ideas · 0 tk'), findsOneWidget);
+
     expect(find.byKey(const Key('btn_open_gemini_config')), findsOneWidget);
     await tester.tap(find.byKey(const Key('btn_open_gemini_config')));
     await tester.pumpAndSettle();
@@ -203,6 +216,47 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(promptsTab);
     await tester.pumpAndSettle();
+  });
+
+  test('AiAgentSession persists proposals, seed prompt, and multiple sessions across restarts', () async {
+    final ctrl1 = StudioController();
+    await ctrl1.initialize();
+
+    final s1 = ctrl1.agents.createNewSession(title: 'Lluvia Portal Ep01');
+    ctrl1.agents.updateSeedPrompt('Voly despierta sin memoria en Pueblo Gravedad', immediateSave: true);
+    ctrl1.agents.setManualIdea(
+      'El Pueblo Donde Nadie Puede Subir',
+      'Todos flotan hacia arriba menos Voly, que solo planea hacia abajo.',
+    );
+
+    final s2 = ctrl1.agents.createNewSession(title: 'Alternativa Comedia');
+    ctrl1.agents.setManualIdea(
+      'El Alcalde Sin Sombra',
+      'En este pueblo todos tienen sombra parlante excepto Voly.',
+    );
+
+    // Switch back to Session 1 and force flush to SharedPreferences
+    ctrl1.agents.selectSession(s1.id);
+    await ctrl1.saveNow();
+    ctrl1.dispose();
+
+    // Simulate closing and reopening the desktop app
+    final ctrl2 = StudioController();
+    await ctrl2.initialize();
+
+    expect(ctrl2.agents.sessions.length, equals(2));
+    expect(ctrl2.agents.activeSessionId, equals(s1.id));
+    expect(ctrl2.agents.activeSession?.title, equals('Lluvia Portal Ep01'));
+    expect(ctrl2.agents.seedPrompt, contains('Pueblo Gravedad'));
+    expect(ctrl2.agents.ideas.length, equals(1));
+    expect(ctrl2.agents.ideas.first.title, equals('El Pueblo Donde Nadie Puede Subir'));
+
+    // Switching to Session 2 restores its distinct proposals
+    ctrl2.agents.selectSession(s2.id);
+    expect(ctrl2.agents.activeSession?.title, equals('Alternativa Comedia'));
+    expect(ctrl2.agents.ideas.first.title, equals('El Alcalde Sin Sombra'));
+
+    ctrl2.dispose();
   });
 
   test('StoryCatchphrase matches exact phrases and bracketed narrative formulas', () {

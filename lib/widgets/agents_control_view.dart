@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/agent_models.dart';
@@ -17,12 +19,54 @@ class AgentsControlView extends StatefulWidget {
 
 class _AgentsControlViewState extends State<AgentsControlView> {
   final TextEditingController _seedIdeaCtrl = TextEditingController();
+  Timer? _seedDebounceTimer;
+  String? _syncedSessionKey;
   AgentStageId _focusedStage = AgentStageId.ideator;
   String? _selectedActForStoryboard; // null = all acts
   bool _replaceExistingScenes = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.registerEditorFlusher(_flushSeedPrompt);
+    _syncSeedFromOrchestrator();
+  }
+
+  void _syncSeedFromOrchestrator() {
+    final ep = widget.controller.activeEpisode;
+    final agents = widget.controller.agents;
+    final key = '${ep.id}::${agents.activeSessionId ?? 'none'}';
+    if (_syncedSessionKey == key) return;
+    _syncedSessionKey = key;
+    if (_seedIdeaCtrl.text != agents.seedPrompt) {
+      _seedIdeaCtrl.text = agents.seedPrompt;
+    }
+  }
+
+  void _flushSeedPrompt() {
+    if (_seedDebounceTimer != null) {
+      _seedDebounceTimer?.cancel();
+      _seedDebounceTimer = null;
+      widget.controller.agents.updateSeedPrompt(
+        _seedIdeaCtrl.text,
+        immediateSave: true,
+      );
+    }
+  }
+
+  void _onSeedPromptChanged(String value) {
+    _seedDebounceTimer?.cancel();
+    _seedDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      _seedDebounceTimer = null;
+      widget.controller.agents.updateSeedPrompt(value, immediateSave: false);
+    });
+  }
+
+  @override
   void dispose() {
+    _flushSeedPrompt();
+    widget.controller.unregisterEditorFlusher(_flushSeedPrompt);
+    _seedDebounceTimer?.cancel();
     _seedIdeaCtrl.dispose();
     super.dispose();
   }
@@ -48,6 +92,7 @@ class _AgentsControlViewState extends State<AgentsControlView> {
 
   Future<void> _runAgent1Ideator() async {
     if (!await _ensureGeminiConfigured()) return;
+    _flushSeedPrompt();
     setState(() => _focusedStage = AgentStageId.ideator);
     try {
       await widget.controller.agents.runIdeator(
@@ -211,12 +256,247 @@ class _AgentsControlViewState extends State<AgentsControlView> {
     }
   }
 
+  String _formatSessionTime(DateTime dt) {
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  Future<void> _showRenameSessionDialog(AiAgentSession session) async {
+    final ctrl = TextEditingController(text: session.title);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Renombrar sesión de IA'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Nombre de la sesión',
+            hintText: 'Ej. Propuestas comedia portal · v2',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName != null && newName.trim().isNotEmpty) {
+      widget.controller.agents.renameSession(session.id, newName);
+    }
+  }
+
+  Future<void> _confirmDeleteSession(AiAgentSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar sesión de IA'),
+        content: Text(
+          '¿Eliminar "${session.title}" (${session.ideas.length} ideas y ${session.logs.length} registros)?\n\nEsto NO borra el guión ni el storyboard que ya hayas guardado en el episodio.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      widget.controller.agents.deleteSession(session.id);
+    }
+  }
+
+  Widget _buildSessionsBar(BuildContext context, StoryEpisode ep) {
+    final cs = Theme.of(context).colorScheme;
+    final agents = widget.controller.agents;
+    final sessions = agents.sessions;
+    final active = agents.activeSession;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.history_edu_outlined, size: 17, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Sesiones de IA (Ep.${ep.episodeNumber}):',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              if (sessions.isEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: Text(
+                    'Sesión inicial (se guardará automáticamente al generar)',
+                    style:
+                        TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                  ),
+                )
+              else
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 320, minWidth: 200),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      key: const Key('dropdown_ai_sessions'),
+                      value: active?.id,
+                      isExpanded: true,
+                      isDense: true,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      items: sessions
+                          .map(
+                            (s) => DropdownMenuItem<String>(
+                              value: s.id,
+                              child: Text(
+                                '${s.title} · ${s.ideas.length} ideas · ${s.usage.totalTokens} tk',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: agents.isAnyRunning
+                          ? null
+                          : (val) {
+                              if (val == null) return;
+                              _flushSeedPrompt();
+                              agents.selectSession(val);
+                            },
+                    ),
+                  ),
+                ),
+              FilledButton.tonalIcon(
+                key: const Key('btn_new_ai_session'),
+                onPressed: agents.isAnyRunning
+                    ? null
+                    : () {
+                        _flushSeedPrompt();
+                        agents.createNewSession();
+                        setState(() => _focusedStage = AgentStageId.ideator);
+                      },
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text(
+                  'Nueva Sesión',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              if (active != null) ...[
+                IconButton(
+                  key: const Key('btn_rename_ai_session'),
+                  tooltip: 'Renombrar sesión',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: agents.isAnyRunning
+                      ? null
+                      : () => _showRenameSessionDialog(active),
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                ),
+                IconButton(
+                  key: const Key('btn_delete_ai_session'),
+                  tooltip: 'Eliminar sesión',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: agents.isAnyRunning
+                      ? null
+                      : () => _confirmDeleteSession(active),
+                  icon: Icon(Icons.delete_outline, size: 17, color: cs.error),
+                ),
+              ],
+            ],
+          ),
+          if (active != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF059669).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFF059669).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.cloud_done_outlined,
+                    size: 14,
+                    color: Color(0xFF059669),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Sesión guardada (${_formatSessionTime(active.updatedAt)})',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF059669),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final agents = widget.controller.agents;
     return AnimatedBuilder(
       animation: agents,
       builder: (context, _) {
+        _syncSeedFromOrchestrator();
         final cs = Theme.of(context).colorScheme;
         final proj = widget.controller.activeProject;
         final ep = widget.controller.activeEpisode;
@@ -339,6 +619,9 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                 ],
               ),
             ),
+
+            // PERSISTENT AI SESSIONS BAR
+            _buildSessionsBar(context, ep),
 
             // 5-AGENT PIPELINE STEPPER
             Container(
@@ -565,7 +848,9 @@ class _AgentsControlViewState extends State<AgentsControlView> {
         ),
         const SizedBox(height: 14),
         TextField(
+          key: const Key('field_ai_seed_prompt'),
           controller: _seedIdeaCtrl,
+          onChanged: _onSeedPromptChanged,
           maxLines: 2,
           decoration: const InputDecoration(
             labelText: 'Tema, premisa o dirección opcional para este episodio',

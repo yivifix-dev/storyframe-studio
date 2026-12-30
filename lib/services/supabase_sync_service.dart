@@ -493,6 +493,8 @@ create table if not exists public.sb_episodes (
   episode_idea_notes text not null default '',
   continuity_summary text not null default '',
   acts_json jsonb not null default '[]'::jsonb,
+  ai_sessions_json jsonb not null default '[]'::jsonb,
+  active_ai_session_id text,
   grid_columns integer not null default 3,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

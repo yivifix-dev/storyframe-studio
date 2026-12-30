@@ -20,6 +20,10 @@ class StudioController extends ChangeNotifier {
   late final AgentOrchestrator agents = AgentOrchestrator(geminiService);
   final Uuid _uuid = const Uuid();
 
+  StudioController() {
+    agents.onSessionsChanged = _handleAgentSessionsChanged;
+  }
+
   List<StoryboardProject> _projects = [];
   String? _activeProjectId;
   String? _activeEpisodeId;
@@ -192,6 +196,7 @@ class StudioController extends ChangeNotifier {
         : 'Modo local (sin nube)';
     _lastSavedAt = DateTime.now();
     _isLoading = false;
+    agents.loadForEpisode(activeEpisode);
     notifyListeners();
   }
 
@@ -245,6 +250,7 @@ class StudioController extends ChangeNotifier {
     final proj = activeProject;
     _activeEpisodeId =
         proj.episodes.isNotEmpty ? proj.episodes.first.id : null;
+    agents.loadForEpisode(activeEpisode);
     notifyListeners();
   }
 
@@ -254,6 +260,7 @@ class StudioController extends ChangeNotifier {
     _activeEpisodeId = episodeId;
     _filterCharacterId = null;
     _filterActId = null;
+    agents.loadForEpisode(activeEpisode);
     notifyListeners();
   }
 
@@ -272,6 +279,7 @@ class StudioController extends ChangeNotifier {
         created.episodes.isNotEmpty ? created.episodes.first.id : null;
     _filterCharacterId = null;
     _filterActId = null;
+    agents.loadForEpisode(activeEpisode);
     _persistAndSync(created);
   }
 
@@ -291,6 +299,7 @@ class StudioController extends ChangeNotifier {
     _activeEpisodeId = _projects.first.episodes.isNotEmpty
         ? _projects.first.episodes.first.id
         : null;
+    agents.loadForEpisode(activeEpisode);
     await syncService.saveLocalProjects(_projects);
     notifyListeners();
     if (syncService.isCloudConnected) {
@@ -344,6 +353,7 @@ class StudioController extends ChangeNotifier {
     final updated = proj.copyWith(episodes: [...proj.episodes, ep]);
     _replaceProject(updated);
     _activeEpisodeId = ep.id;
+    agents.loadForEpisode(ep);
     _persistAndSync(updated);
   }
 
@@ -372,6 +382,7 @@ class StudioController extends ChangeNotifier {
     if (_activeEpisodeId == episodeId) {
       _activeEpisodeId = renumbered.first.id;
     }
+    agents.loadForEpisode(activeEpisode);
     _persistAndSync(updatedProj);
   }
 
@@ -1210,6 +1221,46 @@ class StudioController extends ChangeNotifier {
     );
   }
 
+  void _handleAgentSessionsChanged(
+    List<AiAgentSession> sessions,
+    String? activeSessionId, {
+    bool immediateSave = true,
+  }) {
+    if (_projects.isEmpty || _isLoading) return;
+    final targetEpId = agents.currentEpisodeId;
+    if (targetEpId.isEmpty) {
+      final ep = activeEpisode;
+      updateActiveEpisode(
+        ep.copyWith(
+          aiSessions: sessions,
+          activeAiSessionId: activeSessionId,
+          clearActiveAiSession: activeSessionId == null,
+        ),
+        immediateSave: immediateSave,
+      );
+      return;
+    }
+
+    for (final proj in _projects) {
+      final epIdx = proj.episodes.indexWhere((e) => e.id == targetEpId);
+      if (epIdx >= 0) {
+        final targetEp = proj.episodes[epIdx];
+        final updatedEp = targetEp.copyWith(
+          aiSessions: sessions,
+          activeAiSessionId: activeSessionId,
+          clearActiveAiSession: activeSessionId == null,
+        );
+        final nextEps = proj.episodes
+            .map((e) => e.id == updatedEp.id ? updatedEp : e)
+            .toList();
+        final updatedProj = proj.copyWith(episodes: nextEps);
+        _replaceProject(updatedProj);
+        _persistAndSync(updatedProj, immediateSave: immediateSave);
+        return;
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // CLOUD SYNC ACTIONS
   // ---------------------------------------------------------------------------
@@ -1260,6 +1311,7 @@ class StudioController extends ChangeNotifier {
         _activeEpisodeId = _projects.first.episodes.isNotEmpty
             ? _projects.first.episodes.first.id
             : null;
+        agents.loadForEpisode(activeEpisode);
         await syncService.saveLocalProjects(_projects);
       }
       _syncState = SyncStatusState.synced;

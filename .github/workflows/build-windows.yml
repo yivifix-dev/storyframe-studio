@@ -55,18 +55,19 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.1
-          name: StoryFrame Studio v1.5.1 (Windows x64)
+          tag_name: v1.6.0
+          name: StoryFrame Studio v1.6.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.5.1 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.6.0 — Escritorio Windows (x64)
 
-            Correcciones y mejoras de confiabilidad en v1.5.1:
-            - **Guardado blindado de la Biblia y del Storyboard**:
-              - Volcado automático garantizado al cambiar de pestaña, cambiar de proyecto/episodio o cerrar/minimizar la ventana (evita que se pierda texto pegado si cambias rápido de vista).
-              - Nueva barra superior en **Biblia del Proyecto** con estado en vivo (**`Biblia guardada en el dispositivo (HH:mm:ss)`**) y botón explícito **`Guardar Biblia ahora`**.
-            - **Contexto completo en Agentes Gemini**: ahora `buildCompactBible` también incluye **Notas generales de dirección, ritmo y sonido** y las **Notas de personalidad/lore** de cada personaje.
-            - **Reintento automático ante picos `503` / `429`** de Google Gemini API (hasta 2 reintentos automáticos antes de mostrar error).
+            Novedades en v1.6.0 (**Sesiones de IA Persistentes**):
+            - **Guardado automático de todo el avance de los Agentes IA**:
+              - Las **propuestas de ideas** (Agente 1), las **puntuaciones y recomendaciones** (Agente 2), los **estados de cada agente**, el **prompt semilla**, el **historial/monitor en vivo** y el **contador de tokens** ahora se guardan automáticamente dentro de cada episodio (en el dispositivo y en Supabase).
+              - Al cerrar y volver a abrir la app —o al cambiar entre episodios y proyectos— retomas exactamente donde lo dejaste sin perder ninguna propuesta.
+            - **Gestor de Sesiones de IA por episodio**:
+              - Nueva barra **Sesiones de IA** en la pestaña **Agentes IA** para crear múltiples sesiones independientes (`+ Nueva Sesión`), alternar entre ellas desde el selector, **renombrarlas** (ej. `"Propuestas comedia"`, `"Versión portal"`) o **eliminarlas** sin borrar el guión ni el storyboard del episodio.
+            - **Migración Supabase `005_ai_agent_sessions.sql`** incluida si usas sincronización en la nube.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.
