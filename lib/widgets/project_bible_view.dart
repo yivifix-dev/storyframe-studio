@@ -1,0 +1,938 @@
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import '../models/storyboard_models.dart';
+import '../state/studio_controller.dart';
+import 'procedural_sketch_art.dart';
+
+class ProjectBibleView extends StatefulWidget {
+  final StudioController controller;
+
+  const ProjectBibleView({super.key, required this.controller});
+
+  @override
+  State<ProjectBibleView> createState() => _ProjectBibleViewState();
+}
+
+class _ProjectBibleViewState extends State<ProjectBibleView> {
+  late TextEditingController _styleCtrl;
+  late TextEditingController _paletteCtrl;
+  late TextEditingController _rulesCtrl;
+  late TextEditingController _notesCtrl;
+  String? _loadedProjId;
+
+  @override
+  void initState() {
+    super.initState();
+    _styleCtrl = TextEditingController();
+    _paletteCtrl = TextEditingController();
+    _rulesCtrl = TextEditingController();
+    _notesCtrl = TextEditingController();
+    _syncFromProject();
+  }
+
+  void _syncFromProject() {
+    final p = widget.controller.activeProject;
+    if (_loadedProjId == p.id) return;
+    _loadedProjId = p.id;
+    _styleCtrl.text = p.visualStyle;
+    _paletteCtrl.text = p.colorPalette;
+    _rulesCtrl.text = p.globalConsistencyRules;
+    _notesCtrl.text = p.directorNotes;
+  }
+
+  @override
+  void dispose() {
+    _styleCtrl.dispose();
+    _paletteCtrl.dispose();
+    _rulesCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _uploadRefImage(
+    Future<void> Function(
+      Uint8List bytes, {
+      String extension,
+      String contentType,
+    }) onLoaded,
+  ) async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final f = files.first;
+    final bytes = await f.xFile.readAsBytes();
+    if (bytes.isEmpty) return;
+    final ext = (f.extension ?? 'png').toLowerCase();
+    final mime = ext == 'jpg' || ext == 'jpeg'
+        ? 'image/jpeg'
+        : (ext == 'webp' ? 'image/webp' : 'image/png');
+    await onLoaded(bytes, extension: ext, contentType: mime);
+  }
+
+  Future<void> _editCharacterDialog([StoryCharacter? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final roleCtrl = TextEditingController(text: existing?.role ?? '');
+    final tagCtrl = TextEditingController(text: existing?.triggerTag ?? '');
+    final appCtrl =
+        TextEditingController(text: existing?.appearancePrompt ?? '');
+    final persCtrl =
+        TextEditingController(text: existing?.personalityNotes ?? '');
+    String selectedColor = existing?.colorHex ??
+        StoryConstants.paletteHexes[
+            widget.controller.activeProject.characters.length %
+                StoryConstants.paletteHexes.length];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(
+              existing == null ? 'Nuevo Personaje' : 'Editar ${existing.name}'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre del personaje',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: roleCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Rol',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: tagCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Tag / Token IA',
+                            hintText: 'ej. @Elena_Ref',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: appCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Apariencia física y vestuario invariable (Clave IA)',
+                      hintText:
+                          'Edad, rostro, peinado, cicatrices, ropa exacta, colores y accesorios que la IA nunca debe cambiar...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: persCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Personalidad / Expresiones',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Color identificador:',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: StoryConstants.paletteHexes.map((hex) {
+                      final active = hex == selectedColor;
+                      return GestureDetector(
+                        onTap: () => setLocal(() => selectedColor = hex),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: parseHexColor(hex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: active ? Colors.black : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (existing == null) {
+                  final created = widget.controller.addCharacter(
+                    name: nameCtrl.text,
+                    role: roleCtrl.text,
+                    appearancePrompt: appCtrl.text,
+                  );
+                  widget.controller.updateCharacter(created.copyWith(
+                    triggerTag: tagCtrl.text.trim(),
+                    personalityNotes: persCtrl.text,
+                    colorHex: selectedColor,
+                  ));
+                } else {
+                  widget.controller.updateCharacter(existing.copyWith(
+                    name: nameCtrl.text.trim().isEmpty
+                        ? existing.name
+                        : nameCtrl.text.trim(),
+                    role: roleCtrl.text,
+                    triggerTag: tagCtrl.text.trim(),
+                    appearancePrompt: appCtrl.text,
+                    personalityNotes: persCtrl.text,
+                    colorHex: selectedColor,
+                  ));
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editLocationDialog([StoryLocation? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final tagCtrl = TextEditingController(text: existing?.triggerTag ?? '');
+    final descCtrl =
+        TextEditingController(text: existing?.visualDescription ?? '');
+    final lightCtrl = TextEditingController(text: existing?.lightingMood ?? '');
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Nuevo Escenario' : 'Editar Escenario'),
+        content: SingleChildScrollView(
+          child: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del escenario / locación',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: tagCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Tag / Token IA (opcional)',
+                    hintText: 'ej. @Set_AvenidaSector4',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Descripción visual fija (arquitectura, fondo, clima)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: lightCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Iluminación y atmósfera',
+                    hintText:
+                        'Ej. Atardecer nublado azulado con reflejos cálidos...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (existing == null) {
+                final created = widget.controller.addLocation(
+                  name: nameCtrl.text,
+                  visualDescription: descCtrl.text,
+                  lightingMood: lightCtrl.text,
+                );
+                if (tagCtrl.text.trim().isNotEmpty) {
+                  widget.controller.updateLocation(
+                    created.copyWith(triggerTag: tagCtrl.text.trim()),
+                  );
+                }
+              } else {
+                widget.controller.updateLocation(existing.copyWith(
+                  name: nameCtrl.text.trim().isEmpty
+                      ? existing.name
+                      : nameCtrl.text.trim(),
+                  triggerTag: tagCtrl.text.trim(),
+                  visualDescription: descCtrl.text,
+                  lightingMood: lightCtrl.text,
+                ));
+              }
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editPropDialog([StoryProp? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final tagCtrl = TextEditingController(text: existing?.triggerTag ?? '');
+    final descCtrl =
+        TextEditingController(text: existing?.visualDescription ?? '');
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Nuevo Objeto / Prop' : 'Editar Objeto'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del objeto',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: tagCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Tag / Token IA (opcional)',
+                  hintText: 'ej. @Prop_CapsulaCian',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText:
+                      'Descripción física exacta (material, tamaño, color)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (existing == null) {
+                final created = widget.controller.addProp(
+                  name: nameCtrl.text,
+                  visualDescription: descCtrl.text,
+                );
+                if (tagCtrl.text.trim().isNotEmpty) {
+                  widget.controller.updateProp(
+                    created.copyWith(triggerTag: tagCtrl.text.trim()),
+                  );
+                }
+              } else {
+                widget.controller.updateProp(existing.copyWith(
+                  name: nameCtrl.text.trim().isEmpty
+                      ? existing.name
+                      : nameCtrl.text.trim(),
+                  triggerTag: tagCtrl.text.trim(),
+                  visualDescription: descCtrl.text,
+                ));
+              }
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _syncFromProject();
+    final proj = widget.controller.activeProject;
+    final cs = Theme.of(context).colorScheme;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Global Style & Consistency Guardrails Card
+              Card(
+                margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: cs.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_awesome, color: cs.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'ADN Visual y Reglas Globales de "${proj.title}"',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 16),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Estos parámetros se comparten automáticamente en TODOS los episodios y se inyectan en cada prompt de IA para evitar pérdida de contexto.',
+                        style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _styleCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Estilo visual global del proyecto',
+                          hintText:
+                              'Ej. Cine 35mm realista, anime clásico 90s, animación 3D estilizada...',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) => widget.controller
+                            .updateActiveProject(proj.copyWith(visualStyle: v)),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _paletteCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Paleta cromática fija',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) => widget.controller
+                            .updateActiveProject(proj.copyWith(colorPalette: v)),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _rulesCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Reglas globales anti-alucinación (Prompt negativo base)',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) => widget.controller.updateActiveProject(
+                          proj.copyWith(globalConsistencyRules: v),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _notesCtrl,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Notas generales de dirección, ritmo y sonido',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) => widget.controller
+                            .updateActiveProject(proj.copyWith(directorNotes: v)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 22),
+
+              // CHARACTERS SECTION
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Personajes del Proyecto',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 16),
+                        ),
+                        Text(
+                          'Define su apariencia invariable una sola vez y úsalos en cualquier episodio.',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _editCharacterDialog(),
+                    icon: const Icon(Icons.person_add_outlined, size: 17),
+                    label: const Text('Nuevo Personaje'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: proj.characters.map((c) {
+                  final color = parseHexColor(c.colorHex);
+                  final count = proj.episodes
+                      .expand((e) => e.scenes)
+                      .where((s) => s.characterIds.contains(c.id))
+                      .length;
+                  return SizedBox(
+                    width: 340,
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: cs.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                if (c.referenceImageUrl != null &&
+                                    c.referenceImageUrl!.isNotEmpty)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: SceneVisualFrame(
+                                        imageUrl: c.referenceImageUrl,
+                                        sceneNumber: 1,
+                                        aspectCode: '1:1',
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  CircleAvatar(
+                                    backgroundColor: color,
+                                    foregroundColor: Colors.white,
+                                    radius: 18,
+                                    child: Text(
+                                      c.name.isNotEmpty
+                                          ? c.name
+                                              .substring(
+                                                  0, c.name.length >= 2 ? 2 : 1)
+                                              .toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(c.name,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14)),
+                                          if (c.triggerTag.isNotEmpty)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: cs.primaryContainer,
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                              ),
+                                              child: Text(
+                                                c.triggerTag,
+                                                style: TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 11,
+                                                  color: cs.onPrimaryContainer,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      Text(
+                                        '${c.role} · $count escena(s)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: cs.onSurfaceVariant),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Subir imagen de referencia IA',
+                                  onPressed: () => _uploadRefImage(
+                                    (bytes,
+                                            {extension = 'png',
+                                            contentType = 'image/png'}) =>
+                                        widget.controller
+                                            .setCharacterRefImageBytes(
+                                      c.id,
+                                      bytes,
+                                      extension: extension,
+                                      contentType: contentType,
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                      Icons.add_photo_alternate_outlined,
+                                      size: 18),
+                                ),
+                                IconButton(
+                                  onPressed: () => _editCharacterDialog(c),
+                                  icon:
+                                      const Icon(Icons.edit_outlined, size: 18),
+                                ),
+                                IconButton(
+                                  onPressed: () =>
+                                      widget.controller.deleteCharacter(c.id),
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 18, color: cs.error),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              c.appearancePrompt.isNotEmpty
+                                  ? c.appearancePrompt
+                                  : '⚠️ Falta descripción física invariable para IA.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: c.appearancePrompt.isNotEmpty
+                                    ? cs.onSurface
+                                    : cs.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+
+              const SizedBox(height: 24),
+
+              // LOCATIONS & PROPS SIDE BY SIDE
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth > 760;
+                  final locCard = _buildLocationsSection(proj, cs);
+                  final propCard = _buildPropsSection(proj, cs);
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: locCard),
+                        const SizedBox(width: 16),
+                        Expanded(child: propCard),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      locCard,
+                      const SizedBox(height: 16),
+                      propCard,
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocationsSection(StoryboardProject proj, ColorScheme cs) {
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.landscape_outlined, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Escenarios / Locaciones',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _editLocationDialog(),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Escenario'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (proj.locations.isEmpty)
+              Text(
+                'Agrega los escenarios recurrentes de tu proyecto para mantener el mismo fondo e iluminación.',
+                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+              )
+            else
+              ...proj.locations.map(
+                (l) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: l.referenceImageUrl != null &&
+                          l.referenceImageUrl!.isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 48,
+                            height: 36,
+                            child: SceneVisualFrame(
+                              imageUrl: l.referenceImageUrl,
+                              sceneNumber: 1,
+                              aspectCode: '16:9',
+                            ),
+                          ),
+                        )
+                      : null,
+                  title: Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(l.name,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      if (l.triggerTag.isNotEmpty)
+                        Text(
+                          l.triggerTag,
+                          style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: cs.primary),
+                        ),
+                    ],
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (l.visualDescription.isNotEmpty)
+                        Text(l.visualDescription,
+                            style: const TextStyle(fontSize: 12)),
+                      if (l.lightingMood.isNotEmpty)
+                        Text(
+                          'Luz: ${l.lightingMood}',
+                          style: TextStyle(
+                              fontSize: 11.5, color: cs.onSurfaceVariant),
+                        ),
+                    ],
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Subir foto de referencia del escenario',
+                        onPressed: () => _uploadRefImage(
+                          (bytes,
+                                  {extension = 'png',
+                                  contentType = 'image/png'}) =>
+                              widget.controller.setLocationRefImageBytes(
+                            l.id,
+                            bytes,
+                            extension: extension,
+                            contentType: contentType,
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_photo_alternate_outlined,
+                            size: 18),
+                      ),
+                      IconButton(
+                        onPressed: () => _editLocationDialog(l),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
+                      IconButton(
+                        onPressed: () => widget.controller.deleteLocation(l.id),
+                        icon: Icon(Icons.delete_outline,
+                            size: 18, color: cs.error),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPropsSection(StoryboardProject proj, ColorScheme cs) {
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.inventory_2_outlined, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Objetos / Props Clave',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _editPropDialog(),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Objeto'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (proj.props.isEmpty)
+              Text(
+                'Agrega objetos clave (cápsulas, armas, cartas, vehículos) para que la IA mantenga su diseño exacto.',
+                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+              )
+            else
+              ...proj.props.map(
+                (p) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: p.referenceImageUrl != null &&
+                          p.referenceImageUrl!.isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: SceneVisualFrame(
+                              imageUrl: p.referenceImageUrl,
+                              sceneNumber: 1,
+                              aspectCode: '1:1',
+                            ),
+                          ),
+                        )
+                      : null,
+                  title: Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(p.name,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      if (p.triggerTag.isNotEmpty)
+                        Text(
+                          p.triggerTag,
+                          style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: cs.primary),
+                        ),
+                    ],
+                  ),
+                  subtitle: p.visualDescription.isNotEmpty
+                      ? Text(p.visualDescription,
+                          style: const TextStyle(fontSize: 12))
+                      : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Subir foto de referencia del objeto',
+                        onPressed: () => _uploadRefImage(
+                          (bytes,
+                                  {extension = 'png',
+                                  contentType = 'image/png'}) =>
+                              widget.controller.setPropRefImageBytes(
+                            p.id,
+                            bytes,
+                            extension: extension,
+                            contentType: contentType,
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_photo_alternate_outlined,
+                            size: 18),
+                      ),
+                      IconButton(
+                        onPressed: () => _editPropDialog(p),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
+                      IconButton(
+                        onPressed: () => widget.controller.deleteProp(p.id),
+                        icon: Icon(Icons.delete_outline,
+                            size: 18, color: cs.error),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

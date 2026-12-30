@@ -1,0 +1,72 @@
+name: Build Windows Desktop Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Compile StoryFrame Studio (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Enable Windows desktop & fetch dependencies
+        run: |
+          flutter config --enable-windows-desktop
+          flutter --version
+          flutter pub get
+
+      - name: Run unit & widget tests
+        run: flutter test
+
+      - name: Build Windows Release (.exe)
+        run: flutter build windows --release
+
+      - name: Package portable Windows ZIP
+        shell: pwsh
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          $outDir = "dist"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $zipPath = "$outDir/StoryFrame-Studio-Windows-x64.zip"
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath $zipPath -Force
+          Get-Item $zipPath | Select-Object Name, Length
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StoryFrame-Studio-Windows-x64
+          path: dist/StoryFrame-Studio-Windows-x64.zip
+
+      - name: Publish GitHub Release with direct download link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: StoryFrame Studio v1.0.0 (Windows x64)
+          make_latest: true
+          body: |
+            ## StoryFrame Studio — Escritorio Windows (x64)
+
+            Aplicación de escritorio compilada en **Flutter & Dart** con sincronización híbrida **Local + Supabase** para crear Storyboards orientados a generación de imágenes/videos con IA y Agentes de IA.
+
+            ### Cómo abrirla en Windows
+            1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.
+            2. Descomprime toda la carpeta (mantén los archivos `.dll` y la carpeta `data/` junto al `.exe`).
+            3. Ejecuta **`storyframe_studio.exe`**.
+            4. Para activar la nube, pulsa **Local / Nube** dentro de la app, copia el SQL para tu nuevo proyecto de Supabase e ingresa tu URL y Anon Key.
+          files: |
+            dist/StoryFrame-Studio-Windows-x64.zip

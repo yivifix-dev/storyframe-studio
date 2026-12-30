@@ -1,0 +1,823 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models/storyboard_models.dart';
+import '../services/audio_service.dart';
+import '../services/seed_data.dart';
+import '../services/supabase_sync_service.dart';
+
+enum StudioTab { board, scriptAi, bible, timeline }
+
+class StudioController extends ChangeNotifier {
+  final SupabaseSyncService syncService = SupabaseSyncService();
+  final StudioAudioService audioService = StudioAudioService();
+  final Uuid _uuid = const Uuid();
+
+  List<StoryboardProject> _projects = [];
+  String? _activeProjectId;
+  String? _activeEpisodeId;
+  String? _filterCharacterId;
+  StudioTab _activeTab = StudioTab.board;
+  bool _showRuleOfThirds = false;
+  bool _showRightBibleRail = true;
+  bool _isLoading = true;
+
+  SyncStatusState _syncState = SyncStatusState.localOnly;
+  String _syncMessage = 'Guardado local en el dispositivo';
+  Timer? _autoSyncTimer;
+  Timer? _recordingTickTimer;
+
+  List<StoryboardProject> get projects => _projects;
+  StudioTab get activeTab => _activeTab;
+  bool get showRuleOfThirds => _showRuleOfThirds;
+  bool get showRightBibleRail => _showRightBibleRail;
+  bool get isLoading => _isLoading;
+  String? get filterCharacterId => _filterCharacterId;
+  SyncStatusState get syncState => _syncState;
+  String get syncMessage => _syncMessage;
+  SupabaseConfig get supabaseConfig => syncService.config;
+
+  StoryboardProject get activeProject {
+    if (_projects.isEmpty) {
+      final demo = SeedData.createDemoProject();
+      _projects = [demo];
+      _activeProjectId = demo.id;
+    }
+    return _projects.firstWhere(
+      (p) => p.id == _activeProjectId,
+      orElse: () => _projects.first,
+    );
+  }
+
+  StoryEpisode get activeEpisode {
+    final proj = activeProject;
+    if (proj.episodes.isEmpty) {
+      final ep = StoryEpisode(
+        id: _uuid.v4(),
+        projectId: proj.id,
+        episodeNumber: 1,
+        title: 'Episodio 1',
+      );
+      _replaceProject(proj.copyWith(episodes: [ep]));
+      _activeEpisodeId = ep.id;
+      return ep;
+    }
+    return proj.episodes.firstWhere(
+      (e) => e.id == _activeEpisodeId,
+      orElse: () => proj.episodes.first,
+    );
+  }
+
+  List<StoryScene> get visibleScenes {
+    final scenes = List<StoryScene>.from(activeEpisode.scenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    if (_filterCharacterId == null) return scenes;
+    return scenes
+        .where((s) => s.characterIds.contains(_filterCharacterId))
+        .toList();
+  }
+
+  StoryScene? getPreviousScene(StoryScene scene) {
+    final ordered = List<StoryScene>.from(activeEpisode.scenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final idx = ordered.indexWhere((s) => s.id == scene.id);
+    if (idx <= 0) return null;
+    return ordered[idx - 1];
+  }
+
+  Future<void> initialize() async {
+    _isLoading = true;
+    notifyListeners();
+
+    await syncService.loadConfig();
+    final local = await syncService.loadLocalProjects();
+
+    if (local.isNotEmpty) {
+      _projects = local;
+    } else if (syncService.isCloudConnected) {
+      try {
+        final cloud = await syncService.pullAllFromCloud();
+        if (cloud.isNotEmpty) {
+          _projects = cloud;
+          await syncService.saveLocalProjects(_projects);
+        }
+      } catch (_) {}
+    }
+
+    if (_projects.isEmpty) {
+      _projects = [SeedData.createDemoProject()];
+      await syncService.saveLocalProjects(_projects);
+    }
+
+    _activeProjectId = _projects.first.id;
+    _activeEpisodeId = _projects.first.episodes.isNotEmpty
+        ? _projects.first.episodes.first.id
+        : null;
+
+    _syncState = syncService.isCloudConnected
+        ? SyncStatusState.synced
+        : SyncStatusState.localOnly;
+    _syncMessage = syncService.isCloudConnected
+        ? 'Conectado a Supabase'
+        : 'Modo local (sin nube)';
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // NAVIGATION & UI PREFERENCES
+  // ---------------------------------------------------------------------------
+  void setTab(StudioTab tab) {
+    _activeTab = tab;
+    notifyListeners();
+  }
+
+  void toggleRuleOfThirds() {
+    _showRuleOfThirds = !_showRuleOfThirds;
+    notifyListeners();
+  }
+
+  void toggleRightBibleRail() {
+    _showRightBibleRail = !_showRightBibleRail;
+    notifyListeners();
+  }
+
+  void setFilterCharacter(String? charId) {
+    _filterCharacterId = _filterCharacterId == charId ? null : charId;
+    notifyListeners();
+  }
+
+  void selectProject(String projectId) {
+    _activeProjectId = projectId;
+    _filterCharacterId = null;
+    final proj = activeProject;
+    _activeEpisodeId =
+        proj.episodes.isNotEmpty ? proj.episodes.first.id : null;
+    notifyListeners();
+  }
+
+  void selectEpisode(String episodeId) {
+    _activeEpisodeId = episodeId;
+    _filterCharacterId = null;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // PROJECT CRUD
+  // ---------------------------------------------------------------------------
+  void createNewProject(String title, {bool demo = false}) {
+    final created = demo
+        ? SeedData.createDemoProject()
+        : SeedData.createBlankProject(
+            title: title.trim().isEmpty ? 'Nuevo Proyecto' : title.trim(),
+          );
+    _projects = [..._projects, created];
+    _activeProjectId = created.id;
+    _activeEpisodeId =
+        created.episodes.isNotEmpty ? created.episodes.first.id : null;
+    _filterCharacterId = null;
+    _persistAndSync(created);
+  }
+
+  void updateActiveProject(StoryboardProject updated) {
+    _replaceProject(updated);
+    _persistAndSync(updated);
+  }
+
+  Future<void> deleteActiveProject() async {
+    if (_projects.length <= 1) return;
+    final toRemove = activeProject.id;
+    _projects = _projects.where((p) => p.id != toRemove).toList();
+    _activeProjectId = _projects.first.id;
+    _activeEpisodeId = _projects.first.episodes.isNotEmpty
+        ? _projects.first.episodes.first.id
+        : null;
+    await syncService.saveLocalProjects(_projects);
+    notifyListeners();
+    if (syncService.isCloudConnected) {
+      try {
+        await syncService.deleteProjectFromCloud(toRemove);
+      } catch (_) {}
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // EPISODE CRUD
+  // ---------------------------------------------------------------------------
+  void addEpisode(String title, {String synopsis = ''}) {
+    final proj = activeProject;
+    final nextNum = proj.episodes.isEmpty
+        ? 1
+        : (proj.episodes
+                .map((e) => e.episodeNumber)
+                .reduce((a, b) => a > b ? a : b) +
+            1);
+    final epId = _uuid.v4();
+    final firstScene = StoryScene(
+      id: _uuid.v4(),
+      episodeId: epId,
+      projectId: proj.id,
+      position: 0,
+      title: 'Escena de apertura',
+      aspectRatio: proj.defaultAspectRatio,
+      colSpan: proj.defaultAspectRatio == '21:9' ? 2 : 1,
+      locationId: proj.locations.isNotEmpty ? proj.locations.first.id : null,
+      contextText: 'Describe visualmente cómo abre este episodio...',
+      durationSec: 5.0,
+    );
+    final ep = StoryEpisode(
+      id: epId,
+      projectId: proj.id,
+      episodeNumber: nextNum,
+      title: title.trim().isEmpty ? 'Episodio $nextNum' : title.trim(),
+      synopsis: synopsis.trim(),
+      scenes: [firstScene],
+    );
+    final updated = proj.copyWith(episodes: [...proj.episodes, ep]);
+    _replaceProject(updated);
+    _activeEpisodeId = ep.id;
+    _persistAndSync(updated);
+  }
+
+  void updateActiveEpisode(StoryEpisode updatedEp) {
+    final proj = activeProject;
+    final nextEps =
+        proj.episodes.map((e) => e.id == updatedEp.id ? updatedEp : e).toList();
+    final updatedProj = proj.copyWith(episodes: nextEps);
+    _replaceProject(updatedProj);
+    _persistAndSync(updatedProj);
+  }
+
+  void deleteEpisode(String episodeId) {
+    final proj = activeProject;
+    if (proj.episodes.length <= 1) return;
+    final remaining = proj.episodes.where((e) => e.id != episodeId).toList();
+    final renumbered = <StoryEpisode>[];
+    for (int i = 0; i < remaining.length; i++) {
+      renumbered.add(remaining[i].copyWith(episodeNumber: i + 1));
+    }
+    final updatedProj = proj.copyWith(episodes: renumbered);
+    _replaceProject(updatedProj);
+    if (_activeEpisodeId == episodeId) {
+      _activeEpisodeId = renumbered.first.id;
+    }
+    _persistAndSync(updatedProj);
+  }
+
+  // ---------------------------------------------------------------------------
+  // BIBLE: CHARACTERS, LOCATIONS, PROPS
+  // ---------------------------------------------------------------------------
+  StoryCharacter addCharacter({
+    required String name,
+    String role = 'Personaje',
+    String appearancePrompt = '',
+  }) {
+    final proj = activeProject;
+    final colorHex = StoryConstants
+        .paletteHexes[proj.characters.length % StoryConstants.paletteHexes.length];
+    final created = StoryCharacter(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      name: name.trim().isEmpty
+          ? 'Personaje ${proj.characters.length + 1}'
+          : name.trim(),
+      role: role,
+      appearancePrompt: appearancePrompt,
+      colorHex: colorHex,
+      sortOrder: proj.characters.length,
+    );
+    updateActiveProject(
+      proj.copyWith(characters: [...proj.characters, created]),
+    );
+    return created;
+  }
+
+  void updateCharacter(StoryCharacter updated) {
+    final proj = activeProject;
+    final next = proj.characters
+        .map((c) => c.id == updated.id ? updated : c)
+        .toList();
+    updateActiveProject(proj.copyWith(characters: next));
+  }
+
+  void deleteCharacter(String charId) {
+    final proj = activeProject;
+    final nextChars = proj.characters.where((c) => c.id != charId).toList();
+    final nextEps = proj.episodes
+        .map((ep) => ep.copyWith(
+              scenes: ep.scenes
+                  .map((s) => s.copyWith(
+                        characterIds:
+                            s.characterIds.where((id) => id != charId).toList(),
+                      ))
+                  .toList(),
+            ))
+        .toList();
+    if (_filterCharacterId == charId) _filterCharacterId = null;
+    updateActiveProject(proj.copyWith(characters: nextChars, episodes: nextEps));
+  }
+
+  StoryLocation addLocation({
+    required String name,
+    String visualDescription = '',
+    String lightingMood = '',
+  }) {
+    final proj = activeProject;
+    final created = StoryLocation(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      name: name.trim().isEmpty
+          ? 'Escenario ${proj.locations.length + 1}'
+          : name.trim(),
+      visualDescription: visualDescription,
+      lightingMood: lightingMood,
+      sortOrder: proj.locations.length,
+    );
+    updateActiveProject(proj.copyWith(locations: [...proj.locations, created]));
+    return created;
+  }
+
+  void updateLocation(StoryLocation updated) {
+    final proj = activeProject;
+    final next =
+        proj.locations.map((l) => l.id == updated.id ? updated : l).toList();
+    updateActiveProject(proj.copyWith(locations: next));
+  }
+
+  void deleteLocation(String locId) {
+    final proj = activeProject;
+    final nextLocs = proj.locations.where((l) => l.id != locId).toList();
+    final nextEps = proj.episodes
+        .map((ep) => ep.copyWith(
+              scenes: ep.scenes
+                  .map((s) =>
+                      s.locationId == locId ? s.copyWith(clearLocation: true) : s)
+                  .toList(),
+            ))
+        .toList();
+    updateActiveProject(proj.copyWith(locations: nextLocs, episodes: nextEps));
+  }
+
+  StoryProp addProp({
+    required String name,
+    String visualDescription = '',
+  }) {
+    final proj = activeProject;
+    final created = StoryProp(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      name: name.trim().isEmpty
+          ? 'Objeto ${proj.props.length + 1}'
+          : name.trim(),
+      visualDescription: visualDescription,
+      sortOrder: proj.props.length,
+    );
+    updateActiveProject(proj.copyWith(props: [...proj.props, created]));
+    return created;
+  }
+
+  void updateProp(StoryProp updated) {
+    final proj = activeProject;
+    final next =
+        proj.props.map((p) => p.id == updated.id ? updated : p).toList();
+    updateActiveProject(proj.copyWith(props: next));
+  }
+
+  void deleteProp(String propId) {
+    final proj = activeProject;
+    final nextProps = proj.props.where((p) => p.id != propId).toList();
+    final nextEps = proj.episodes
+        .map((ep) => ep.copyWith(
+              scenes: ep.scenes
+                  .map((s) => s.copyWith(
+                        propIds: s.propIds.where((id) => id != propId).toList(),
+                      ))
+                  .toList(),
+            ))
+        .toList();
+    updateActiveProject(proj.copyWith(props: nextProps, episodes: nextEps));
+  }
+
+  // ---------------------------------------------------------------------------
+  // SCENES: CREATE, REORDER (DRAG & DROP), CONFIGURE DIMENSIONS, MEDIA, AUDIO
+  // ---------------------------------------------------------------------------
+  StoryScene addScene({String? aspectRatio}) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final ratio = aspectRatio ?? proj.defaultAspectRatio;
+    final nextPos = ep.scenes.length;
+    final prev = ep.scenes.isNotEmpty ? ep.scenes.last : null;
+
+    final created = StoryScene(
+      id: _uuid.v4(),
+      episodeId: ep.id,
+      projectId: proj.id,
+      position: nextPos,
+      title: 'Escena ${nextPos + 1}',
+      aspectRatio: ratio,
+      colSpan: ratio == '21:9' ? 2 : 1,
+      locationId: prev?.locationId ??
+          (proj.locations.isNotEmpty ? proj.locations.first.id : null),
+      characterIds: _filterCharacterId != null
+          ? [_filterCharacterId!]
+          : (prev != null ? List<String>.from(prev.characterIds) : []),
+      durationSec: 5.0,
+    );
+
+    final nextScenes = _renumberScenes([...ep.scenes, created]);
+    updateActiveEpisode(ep.copyWith(scenes: nextScenes));
+    return created;
+  }
+
+  void updateScene(StoryScene updated) {
+    final ep = activeEpisode;
+    final nextScenes =
+        ep.scenes.map((s) => s.id == updated.id ? updated : s).toList();
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(nextScenes)));
+  }
+
+  void duplicateScene(String sceneId) {
+    final ep = activeEpisode;
+    final idx = ep.scenes.indexWhere((s) => s.id == sceneId);
+    if (idx < 0) return;
+    final src = ep.scenes[idx];
+    final copyId = _uuid.v4();
+    final duplicated = StoryScene(
+      id: copyId,
+      episodeId: src.episodeId,
+      projectId: src.projectId,
+      position: idx + 1,
+      title: '${src.title} (copia)',
+      aspectRatio: src.aspectRatio,
+      colSpan: src.colSpan,
+      imageUrl: src.imageUrl,
+      contextText: src.contextText,
+      narrativeScript: src.narrativeScript,
+      dialogueText: src.dialogueText,
+      continuityNote: src.continuityNote,
+      negativePrompt: src.negativePrompt,
+      customAiPrompt: src.customAiPrompt,
+      locationId: src.locationId,
+      shotType: src.shotType,
+      cameraMove: src.cameraMove,
+      lens: src.lens,
+      transition: src.transition,
+      durationSec: src.durationSec,
+      status: src.status,
+      characterIds: List<String>.from(src.characterIds),
+      propIds: List<String>.from(src.propIds),
+      audioTracks: const [],
+    );
+    final list = List<StoryScene>.from(ep.scenes)..insert(idx + 1, duplicated);
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(list)));
+  }
+
+  void deleteScene(String sceneId) {
+    final ep = activeEpisode;
+    final list = ep.scenes.where((s) => s.id != sceneId).toList();
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(list)));
+  }
+
+  /// Drag & drop reorder by scene IDs (automatically renumbers #01, #02...)
+  void reorderSceneByIds(String draggedId, String targetId) {
+    if (draggedId == targetId) return;
+    final ep = activeEpisode;
+    final ordered = List<StoryScene>.from(ep.scenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final fromIdx = ordered.indexWhere((s) => s.id == draggedId);
+    final toIdx = ordered.indexWhere((s) => s.id == targetId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return;
+
+    final moved = ordered.removeAt(fromIdx);
+    ordered.insert(toIdx, moved);
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(ordered)));
+  }
+
+  void moveSceneByDelta(String sceneId, int delta) {
+    final ep = activeEpisode;
+    final ordered = List<StoryScene>.from(ep.scenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+    final idx = ordered.indexWhere((s) => s.id == sceneId);
+    final dest = idx + delta;
+    if (idx < 0 || dest < 0 || dest >= ordered.length) return;
+    final moved = ordered.removeAt(idx);
+    ordered.insert(dest, moved);
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(ordered)));
+  }
+
+  Future<void> setSceneImageBytes(
+    String sceneId,
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final idx = ep.scenes.indexWhere((s) => s.id == sceneId);
+    if (idx < 0) return;
+
+    final path = 'projects/${proj.id}/scenes/${sceneId}_start.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    final current = ep.scenes[idx];
+    final nextStatus = current.status == '1. Guión' ? '2. Keyframe' : current.status;
+    updateScene(current.copyWith(imageUrl: url, status: nextStatus));
+  }
+
+  Future<void> setSceneEndFrameBytes(
+    String sceneId,
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final idx = ep.scenes.indexWhere((s) => s.id == sceneId);
+    if (idx < 0) return;
+
+    final path = 'projects/${proj.id}/scenes/${sceneId}_end.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    updateScene(ep.scenes[idx].copyWith(endFrameImageUrl: url));
+  }
+
+  Future<void> setCharacterRefImageBytes(
+    String charId,
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final ch = proj.findCharacter(charId);
+    if (ch == null) return;
+    final path = 'projects/${proj.id}/bible/char_$charId.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    updateCharacter(ch.copyWith(referenceImageUrl: url));
+  }
+
+  Future<void> setLocationRefImageBytes(
+    String locId,
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final loc = proj.findLocation(locId);
+    if (loc == null) return;
+    final path = 'projects/${proj.id}/bible/loc_$locId.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    updateLocation(loc.copyWith(referenceImageUrl: url));
+  }
+
+  Future<void> setPropRefImageBytes(
+    String propId,
+    Uint8List bytes, {
+    String extension = 'png',
+    String contentType = 'image/png',
+  }) async {
+    final proj = activeProject;
+    final pr = proj.findProp(propId);
+    if (pr == null) return;
+    final path = 'projects/${proj.id}/bible/prop_$propId.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: path,
+      contentType: contentType,
+    );
+    updateProp(pr.copyWith(referenceImageUrl: url));
+  }
+
+  // ---------------------------------------------------------------------------
+  // AUDIO RECORDING & UPLOAD
+  // ---------------------------------------------------------------------------
+  Future<bool> startVoiceRecording(String sceneId) async {
+    final ok = await audioService.startRecording(sceneId);
+    if (ok) {
+      _recordingTickTimer?.cancel();
+      _recordingTickTimer = Timer.periodic(
+        const Duration(milliseconds: 250),
+        (_) => notifyListeners(),
+      );
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<SceneAudioTrack?> stopVoiceRecordingAndAttach() async {
+    final targetSceneId = audioService.recordingSceneId;
+    _recordingTickTimer?.cancel();
+    _recordingTickTimer = null;
+    final result = await audioService.stopRecording();
+    notifyListeners();
+    if (targetSceneId == null || result == null) return null;
+
+    return attachAudioBytesToScene(
+      sceneId: targetSceneId,
+      bytes: result.bytes,
+      name: 'Nota de voz',
+      trackType: 'voz',
+      extension: result.extension,
+      contentType: result.mimeType,
+      durationSec: result.durationSec,
+    );
+  }
+
+  Future<SceneAudioTrack?> attachAudioBytesToScene({
+    required String sceneId,
+    required Uint8List bytes,
+    required String name,
+    String trackType = 'sfx',
+    String extension = 'mp3',
+    String contentType = 'audio/mpeg',
+    double durationSec = 0,
+  }) async {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final idx = ep.scenes.indexWhere((s) => s.id == sceneId);
+    if (idx < 0) return null;
+
+    final scene = ep.scenes[idx];
+    final trackId = _uuid.v4();
+    final storagePath = 'projects/${proj.id}/audio/$trackId.$extension';
+    final url = await syncService.storeMedia(
+      bytes: bytes,
+      relativePath: storagePath,
+      contentType: contentType,
+    );
+
+    final trackLabel = name == 'Nota de voz'
+        ? 'Nota de voz ${scene.audioTracks.length + 1}'
+        : name;
+
+    final track = SceneAudioTrack(
+      id: trackId,
+      sceneId: scene.id,
+      projectId: proj.id,
+      name: trackLabel,
+      trackType: trackType,
+      durationSec: durationSec,
+      storagePath: storagePath,
+      audioUrl: url,
+    );
+
+    updateScene(scene.copyWith(audioTracks: [...scene.audioTracks, track]));
+    return track;
+  }
+
+  void deleteAudioTrack(String sceneId, String trackId) {
+    final ep = activeEpisode;
+    final idx = ep.scenes.indexWhere((s) => s.id == sceneId);
+    if (idx < 0) return;
+    if (audioService.playingTrackId == trackId) {
+      audioService.stopPlayback();
+    }
+    final scene = ep.scenes[idx];
+    updateScene(
+      scene.copyWith(
+        audioTracks: scene.audioTracks.where((t) => t.id != trackId).toList(),
+      ),
+    );
+  }
+
+  Future<void> toggleAudioTrackPlayback(SceneAudioTrack track) async {
+    await audioService.togglePlay(
+      trackId: track.id,
+      audioUrl: track.audioUrl,
+      onStateChanged: notifyListeners,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // CLOUD SYNC ACTIONS
+  // ---------------------------------------------------------------------------
+  Future<void> updateSupabaseConfig(SupabaseConfig nextConfig) async {
+    await syncService.saveConfig(nextConfig);
+    if (syncService.isCloudConnected) {
+      _syncState = SyncStatusState.idle;
+      _syncMessage = 'Conectado a Supabase';
+    } else {
+      _syncState = SyncStatusState.localOnly;
+      _syncMessage = 'Modo local en el dispositivo';
+    }
+    notifyListeners();
+  }
+
+  Future<String> pushAllProjectsToSupabase() async {
+    if (!syncService.isCloudConnected) {
+      throw Exception('Activa el modo Nube y configura tu proyecto Supabase primero.');
+    }
+    _syncState = SyncStatusState.syncing;
+    _syncMessage = 'Subiendo proyectos a Supabase...';
+    notifyListeners();
+    try {
+      for (final p in _projects) {
+        await syncService.pushProjectToCloud(p);
+      }
+      _syncState = SyncStatusState.synced;
+      _syncMessage = 'Sincronizado con Supabase';
+      notifyListeners();
+      return 'Se sincronizaron ${_projects.length} proyecto(s) con Supabase.';
+    } catch (e) {
+      _syncState = SyncStatusState.error;
+      _syncMessage = 'Error al subir a Supabase';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<String> pullProjectsFromSupabase() async {
+    _syncState = SyncStatusState.syncing;
+    _syncMessage = 'Descargando desde Supabase...';
+    notifyListeners();
+    try {
+      final cloudProjects = await syncService.pullAllFromCloud();
+      if (cloudProjects.isNotEmpty) {
+        _projects = cloudProjects;
+        _activeProjectId = _projects.first.id;
+        _activeEpisodeId = _projects.first.episodes.isNotEmpty
+            ? _projects.first.episodes.first.id
+            : null;
+        await syncService.saveLocalProjects(_projects);
+      }
+      _syncState = SyncStatusState.synced;
+      _syncMessage = 'Sincronizado desde Supabase';
+      notifyListeners();
+      return cloudProjects.isEmpty
+          ? 'Tu proyecto Supabase aún no tiene registros. Usa "Subir a Supabase" para enviar los datos locales.'
+          : 'Se cargaron ${cloudProjects.length} proyecto(s) desde Supabase.';
+    } catch (e) {
+      _syncState = SyncStatusState.error;
+      _syncMessage = 'Error al leer Supabase';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // INTERNAL HELPERS
+  // ---------------------------------------------------------------------------
+  List<StoryScene> _renumberScenes(List<StoryScene> scenes) {
+    final res = <StoryScene>[];
+    for (int i = 0; i < scenes.length; i++) {
+      res.add(scenes[i].copyWith(position: i));
+    }
+    return res;
+  }
+
+  void _replaceProject(StoryboardProject updated) {
+    _projects =
+        _projects.map((p) => p.id == updated.id ? updated : p).toList();
+  }
+
+  void _persistAndSync(StoryboardProject changedProject) {
+    notifyListeners();
+    syncService.saveLocalProjects(_projects);
+
+    if (!syncService.isCloudConnected) {
+      _syncState = SyncStatusState.localOnly;
+      _syncMessage = 'Guardado local';
+      return;
+    }
+
+    _syncState = SyncStatusState.syncing;
+    _syncMessage = 'Sincronizando...';
+    notifyListeners();
+
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = Timer(const Duration(milliseconds: 900), () async {
+      try {
+        await syncService.pushProjectToCloud(changedProject);
+        _syncState = SyncStatusState.synced;
+        _syncMessage = 'Sincronizado con Supabase';
+      } catch (_) {
+        _syncState = SyncStatusState.error;
+        _syncMessage = 'Guardado local (sin conexión nube)';
+      }
+      notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoSyncTimer?.cancel();
+    _recordingTickTimer?.cancel();
+    audioService.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,392 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/storyboard_models.dart';
+import '../services/ai_prompt_assistant.dart';
+import '../state/studio_controller.dart';
+import 'procedural_sketch_art.dart';
+import 'scene_script_ai_sheet.dart';
+
+class ScriptAiView extends StatefulWidget {
+  final StudioController controller;
+
+  const ScriptAiView({super.key, required this.controller});
+
+  @override
+  State<ScriptAiView> createState() => _ScriptAiViewState();
+}
+
+class _ScriptAiViewState extends State<ScriptAiView> {
+  AiPromptFormat _format = AiPromptFormat.videoMotion;
+
+  void _copyFullEpisodePrompts(BuildContext context) {
+    final proj = widget.controller.activeProject;
+    final ep = widget.controller.activeEpisode;
+    final scenes = widget.controller.visibleScenes;
+    final buf = StringBuffer();
+    buf.writeln('##################################################');
+    buf.writeln('PROYECTO: ${proj.title}');
+    buf.writeln('EPISODIO ${ep.episodeNumber}: ${ep.title}');
+    buf.writeln('DURACIÓN TOTAL: ${formatDurationShort(ep.totalDurationSec)}');
+    buf.writeln('##################################################\n');
+
+    for (int i = 0; i < scenes.length; i++) {
+      final prev = i > 0 ? scenes[i - 1] : null;
+      buf.writeln(AiPromptAssistant.buildMasterPrompt(
+        project: proj,
+        episode: ep,
+        scene: scenes[i],
+        previousScene: prev,
+        format: _format,
+      ));
+      buf.writeln('\n--------------------------------------------------\n');
+    }
+    Clipboard.setData(ClipboardData(text: buf.toString()));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Paquete completo de ${scenes.length} escenas de "${ep.title}" copiado al portapapeles.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final proj = widget.controller.activeProject;
+    final ep = widget.controller.activeEpisode;
+    final scenes = widget.controller.visibleScenes;
+    final cs = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLowest,
+            border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Guión, Prompts IA y Paquete para Agentes — Ep. ${ep.episodeNumber}: ${ep.title}',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  Text(
+                    'Cambia entre Prompt de Imagen (Keyframe), Prompt de Video (I2V) y Paquete JSON para Agentes de IA sin perder continuidad.',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SegmentedButton<AiPromptFormat>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                          value: AiPromptFormat.imageKeyframe,
+                          label: Text('Imagen IA')),
+                      ButtonSegment(
+                          value: AiPromptFormat.videoMotion,
+                          label: Text('Video IA')),
+                      ButtonSegment(
+                          value: AiPromptFormat.aiAgentSpec,
+                          label: Text('Agente JSON')),
+                    ],
+                    selected: {_format},
+                    onSelectionChanged: (s) => setState(() => _format = s.first),
+                  ),
+                  FilledButton.icon(
+                    onPressed:
+                        scenes.isEmpty ? null : () => _copyFullEpisodePrompts(context),
+                    icon: const Icon(Icons.copy_all, size: 17),
+                    label: const Text('Copiar todo el episodio'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: scenes.isEmpty
+              ? const Center(child: Text('No hay escenas en este episodio aún.'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(18),
+                  itemCount: scenes.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 14),
+                  itemBuilder: (context, idx) {
+                    final scene = scenes[idx];
+                    final prev = widget.controller.getPreviousScene(scene);
+                    final report = AiPromptAssistant.evaluateContext(
+                      project: proj,
+                      scene: scene,
+                      previousScene: prev,
+                    );
+                    final prompt = AiPromptAssistant.buildMasterPrompt(
+                      project: proj,
+                      episode: ep,
+                      scene: scene,
+                      previousScene: prev,
+                      format: _format,
+                    );
+                    final loc = proj.findLocation(scene.locationId);
+                    final numStr = (scene.position + 1).toString().padLeft(2, '0');
+                    final scoreColor = report.score >= 85
+                        ? const Color(0xFF059669)
+                        : (report.score >= 60
+                            ? const Color(0xFFD97706)
+                            : cs.error);
+
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: cs.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Scene Header
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: cs.primary,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '#$numStr',
+                                    style: TextStyle(
+                                      color: cs.onPrimary,
+                                      fontWeight: FontWeight.w800,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  scene.title,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: 15),
+                                ),
+                                if (loc != null)
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(loc.name,
+                                        style: const TextStyle(fontSize: 12)),
+                                  ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '${scene.shotType} · ${scene.aspectRatio} · ${scene.durationSec}s',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: scoreColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    'Contexto IA ${report.score}% · ${report.readinessLabel}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: scoreColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            // Thumbnail + Narrative & Prompt Preview
+                            LayoutBuilder(
+                              builder: (context, c) {
+                                final wide = c.maxWidth > 720;
+                                final leftCol = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        SizedBox(
+                                          width: 130,
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(8),
+                                            child: AspectRatio(
+                                              aspectRatio: AspectPreset.fromCode(
+                                                      scene.aspectRatio)
+                                                  .ratio
+                                                  .clamp(0.8, 2.2),
+                                              child: SceneVisualFrame(
+                                                imageUrl: scene.imageUrl,
+                                                sceneNumber: scene.position + 1,
+                                                aspectCode: scene.aspectRatio,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Text('Narrativa / Guión:',
+                                                  style: TextStyle(
+                                                      fontWeight: FontWeight.w700,
+                                                      fontSize: 12.5)),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                scene.narrativeScript.isNotEmpty
+                                                    ? scene.narrativeScript
+                                                    : scene.contextText,
+                                                style: const TextStyle(fontSize: 13),
+                                              ),
+                                              if (scene.dialogueText.isNotEmpty) ...[
+                                                const SizedBox(height: 6),
+                                                Text(
+                                                  scene.dialogueText,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontStyle: FontStyle.italic,
+                                                    color: cs.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (report.missing.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: report.missing
+                                            .map((m) => Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0x1FD97706),
+                                                    borderRadius:
+                                                        BorderRadius.circular(8),
+                                                  ),
+                                                  child: Text(
+                                                    '⚠️ Falta: ${m.label}',
+                                                    style: const TextStyle(
+                                                        fontSize: 11.5),
+                                                  ),
+                                                ))
+                                            .toList(),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        FilledButton.icon(
+                                          onPressed: () {
+                                            Clipboard.setData(
+                                                ClipboardData(text: prompt));
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                    'Prompt de Escena #$numStr copiado para IA de video.'),
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(Icons.copy, size: 16),
+                                          label: const Text('Copiar Prompt IA'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: () => showDialog(
+                                            context: context,
+                                            builder: (_) => SceneScriptAiDialog(
+                                              controller: widget.controller,
+                                              sceneId: scene.id,
+                                            ),
+                                          ),
+                                          icon: const Icon(Icons.edit_outlined,
+                                              size: 16),
+                                          label: const Text('Editar escena y guión'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                );
+
+                                final rightPromptBox = Container(
+                                  constraints: const BoxConstraints(maxHeight: 220),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: cs.surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: cs.outlineVariant),
+                                  ),
+                                  child: SingleChildScrollView(
+                                    child: SelectableText(
+                                      prompt,
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 11.5,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ),
+                                );
+
+                                if (wide) {
+                                  return Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(flex: 6, child: leftCol),
+                                      const SizedBox(width: 14),
+                                      Expanded(flex: 5, child: rightPromptBox),
+                                    ],
+                                  );
+                                }
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    leftCol,
+                                    const SizedBox(height: 12),
+                                    rightPromptBox,
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

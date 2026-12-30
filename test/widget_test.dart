@@ -1,0 +1,100 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe_studio/main.dart';
+import 'package:storyframe_studio/services/ai_prompt_assistant.dart';
+import 'package:storyframe_studio/services/seed_data.dart';
+import 'package:storyframe_studio/state/studio_controller.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('AiPromptAssistant generates Image Keyframe, Video Motion, and AI Agent JSON prompts', () {
+    final project = SeedData.createDemoProject();
+    final episode = project.episodes.first;
+    final scene1 = episode.scenes[0];
+    final scene2 = episode.scenes[1];
+
+    final report = AiPromptAssistant.evaluateContext(
+      project: project,
+      scene: scene2,
+      previousScene: scene1,
+    );
+    expect(report.score, greaterThanOrEqualTo(85));
+
+    // 1. Image Keyframe prompt
+    final imagePrompt = AiPromptAssistant.buildMasterPrompt(
+      project: project,
+      episode: episode,
+      scene: scene2,
+      previousScene: scene1,
+      format: AiPromptFormat.imageKeyframe,
+    );
+    expect(imagePrompt, contains('KEYFRAME INICIAL'));
+    expect(imagePrompt, contains('@Elena_Ref'));
+    expect(imagePrompt, contains('cicatriz fina en la ceja izquierda'));
+    expect(imagePrompt, contains('Avenida Sector 4'));
+
+    // 2. Video Motion prompt (I2V)
+    final videoPrompt = AiPromptAssistant.buildMasterPrompt(
+      project: project,
+      episode: episode,
+      scene: scene2,
+      previousScene: scene1,
+      format: AiPromptFormat.videoMotion,
+    );
+    expect(videoPrompt, contains('PROMPT DE VIDEO IA'));
+    expect(videoPrompt, contains('[CONTINUIDAD OBLIGATORIA CON ESCENA ANTERIOR]'));
+    expect(videoPrompt, contains('[GUARDRAILS ANTI-ALUCINACIÓN / ANTI-MORPHING]'));
+
+    // 3. AI Agent JSON packet
+    final agentJson = AiPromptAssistant.buildMasterPrompt(
+      project: project,
+      episode: episode,
+      scene: scene2,
+      previousScene: scene1,
+      format: AiPromptFormat.aiAgentSpec,
+    );
+    final decoded = jsonDecode(agentJson) as Map<String, dynamic>;
+    expect(decoded['schema'], equals('storyframe.ai_video_agent_packet.v2'));
+    expect(decoded['project_bible']['title'], equals('El Último Mensajero'));
+    expect(decoded['scene']['locked_characters'], isNotEmpty);
+    expect(decoded['scene']['continuity_bridge_from_previous'], isNotEmpty);
+  });
+
+  test('StudioController reorders scenes and renumbers automatically', () async {
+    final ctrl = StudioController();
+    await ctrl.initialize();
+
+    final ep = ctrl.activeEpisode;
+    final firstId = ep.scenes[0].id;
+    final secondId = ep.scenes[1].id;
+
+    ctrl.reorderSceneByIds(firstId, secondId);
+    final updatedScenes = ctrl.activeEpisode.scenes;
+
+    expect(updatedScenes[0].id, equals(secondId));
+    expect(updatedScenes[0].position, equals(0));
+    expect(updatedScenes[1].id, equals(firstId));
+    expect(updatedScenes[1].position, equals(1));
+
+    ctrl.dispose();
+  });
+
+  testWidgets('StoryFrameApp renders AI-First storyboard studio UI', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(const StoryFrameApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('El Último Mensajero'), findsWidgets);
+    expect(find.text('Nueva Escena'), findsOneWidget);
+    expect(find.text('#01'), findsOneWidget);
+    expect(find.text('Keyframe'), findsWidgets);
+  });
+}
