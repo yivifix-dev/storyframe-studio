@@ -177,16 +177,24 @@ class GeminiService {
       },
     };
 
-    final resp = await http
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 120));
+    late http.Response resp;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      resp = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 120));
+
+      if (resp.statusCode == 200) break;
+      final isTransient = resp.statusCode == 503 || resp.statusCode == 429;
+      if (!isTransient || attempt == 2) break;
+      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
+    }
 
     if (resp.statusCode != 200) {
       throw Exception(_extractApiError(resp.body, resp.statusCode));
@@ -363,13 +371,19 @@ class GeminiService {
     if (project.globalConsistencyRules.trim().isNotEmpty) {
       b.writeln('REGLAS ANTI-ALUCINACIÓN: ${project.globalConsistencyRules.trim()}');
     }
+    if (project.directorNotes.trim().isNotEmpty) {
+      b.writeln('DIRECCIÓN, RITMO Y SONIDO: ${project.directorNotes.trim()}');
+    }
 
     if (project.characters.isNotEmpty) {
-      b.writeln('PERSONAJES (ID | Nombre | Rol | Apariencia fija):');
+      b.writeln('PERSONAJES (ID | Nombre | Rol | Apariencia fija y personalidad):');
       for (final c in project.characters) {
         final tag = c.triggerTag.isNotEmpty ? ' [${c.triggerTag}]' : '';
+        final pers = c.personalityNotes.trim().isNotEmpty
+            ? ' · Personalidad/Lore: ${c.personalityNotes.trim()}'
+            : '';
         b.writeln(
-          '- id="${c.id}" | ${c.name}$tag (${c.role}): ${c.appearancePrompt}',
+          '- id="${c.id}" | ${c.name}$tag (${c.role}): ${c.appearancePrompt}$pers',
         );
       }
     }

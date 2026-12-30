@@ -26,6 +26,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   Timer? _globalDebounceTimer;
   bool _hasPendingGlobalEdits = false;
 
+  void _onControllerFlush() => _flushGlobalSync(immediateSave: true);
+
   @override
   void initState() {
     super.initState();
@@ -36,6 +38,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _narrativeStyleCtrl = TextEditingController();
     _targetDurCtrl = TextEditingController();
     _syncFromProject();
+    widget.controller.registerEditorFlusher(_onControllerFlush);
   }
 
   void _syncFromProject() {
@@ -54,7 +57,9 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   }
 
   void _scheduleGlobalSync() {
+    final wasDirty = _hasPendingGlobalEdits;
     _hasPendingGlobalEdits = true;
+    if (!wasDirty && mounted) setState(() {});
     _globalDebounceTimer?.cancel();
     _globalDebounceTimer = Timer(
       const Duration(milliseconds: 250),
@@ -65,7 +70,10 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   void _flushGlobalSync({bool immediateSave = false}) {
     _globalDebounceTimer?.cancel();
     _globalDebounceTimer = null;
-    if (!_hasPendingGlobalEdits) return;
+    if (!_hasPendingGlobalEdits) {
+      if (immediateSave) widget.controller.flushPendingLocalSave();
+      return;
+    }
     _hasPendingGlobalEdits = false;
     final proj = widget.controller.activeProject;
     if (_loadedProjId != null && proj.id != _loadedProjId) return;
@@ -87,6 +95,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
 
   @override
   void dispose() {
+    widget.controller.unregisterEditorFlusher(_onControllerFlush);
     _globalDebounceTimer?.cancel();
     _styleCtrl.dispose();
     _paletteCtrl.dispose();
@@ -817,6 +826,11 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _syncFromProject();
     final proj = widget.controller.activeProject;
     final cs = Theme.of(context).colorScheme;
+    final isDirty = _hasPendingGlobalEdits || widget.controller.hasUnsavedChanges;
+    final savedAt = widget.controller.lastSavedAt;
+    final savedTime = savedAt == null
+        ? ''
+        : ' (${savedAt.hour.toString().padLeft(2, '0')}:${savedAt.minute.toString().padLeft(2, '0')}:${savedAt.second.toString().padLeft(2, '0')})';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -826,6 +840,81 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Live Save Status & Explicit Save CTA Bar
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isDirty
+                      ? const Color(0xFFD97706).withValues(alpha: 0.1)
+                      : const Color(0xFF059669).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDirty
+                        ? const Color(0xFFD97706).withValues(alpha: 0.45)
+                        : const Color(0xFF059669).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isDirty
+                              ? Icons.pending_outlined
+                              : Icons.check_circle_outline,
+                          size: 18,
+                          color: isDirty
+                              ? const Color(0xFFD97706)
+                              : const Color(0xFF059669),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          isDirty
+                              ? 'Guardando cambios de la Biblia...'
+                              : 'Biblia guardada en el dispositivo$savedTime',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDirty
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF047857),
+                          ),
+                        ),
+                      ],
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const Key('btn_save_bible_now'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async {
+                        await widget.controller.saveNow();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                '✓ Biblia del Proyecto guardada en el dispositivo.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.save_outlined, size: 16),
+                      label: const Text('Guardar Biblia ahora',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+
               // Global Style & Consistency Guardrails Card
               Card(
                 margin: EdgeInsets.zero,
@@ -971,8 +1060,10 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                               ],
                               onChanged: (v) {
                                 if (v != null) {
+                                  _flushGlobalSync(immediateSave: false);
                                   widget.controller.updateActiveProject(
-                                    proj.copyWith(defaultActCount: v),
+                                    widget.controller.activeProject
+                                        .copyWith(defaultActCount: v),
                                   );
                                 }
                               },

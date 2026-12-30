@@ -37,6 +37,9 @@ class StudioController extends ChangeNotifier {
   Timer? _autoSyncTimer;
   Timer? _localSaveTimer;
   bool _hasUnsavedLocalChanges = false;
+  bool _isDisposed = false;
+  DateTime? _lastSavedAt;
+  final Set<VoidCallback> _editorFlushers = {};
   Timer? _recordingTickTimer;
 
   List<StoryboardProject> get projects => _projects;
@@ -46,12 +49,47 @@ class StudioController extends ChangeNotifier {
   bool get showRightBibleRail => _showRightBibleRail;
   bool get showSheetCaptions => _showSheetCaptions;
   bool get isLoading => _isLoading;
+  bool get isDisposed => _isDisposed;
+  bool get hasUnsavedChanges => _hasUnsavedLocalChanges;
+  DateTime? get lastSavedAt => _lastSavedAt;
   String? get filterCharacterId => _filterCharacterId;
   String? get filterActId => _filterActId;
   SyncStatusState get syncState => _syncState;
   String get syncMessage => _syncMessage;
   SupabaseConfig get supabaseConfig => syncService.config;
   GeminiConfig get geminiConfig => geminiService.config;
+
+  void registerEditorFlusher(VoidCallback flusher) {
+    _editorFlushers.add(flusher);
+  }
+
+  void unregisterEditorFlusher(VoidCallback flusher) {
+    _editorFlushers.remove(flusher);
+  }
+
+  void _flushActiveEditors() {
+    for (final fn in List<VoidCallback>.from(_editorFlushers)) {
+      fn();
+    }
+  }
+
+  Future<void> saveNow() async {
+    _flushActiveEditors();
+    _localSaveTimer?.cancel();
+    _localSaveTimer = null;
+    _hasUnsavedLocalChanges = false;
+    await syncService.saveLocalProjects(_projects);
+    _lastSavedAt = DateTime.now();
+    if (!syncService.isCloudConnected) {
+      _syncMessage = 'Guardado local';
+    }
+    if (!_isDisposed) notifyListeners();
+  }
+
+  void flushAllBeforeExit() {
+    _flushActiveEditors();
+    flushPendingLocalSave();
+  }
 
   StoryboardProject get activeProject {
     if (_projects.isEmpty) {
@@ -152,6 +190,7 @@ class StudioController extends ChangeNotifier {
     _syncMessage = syncService.isCloudConnected
         ? 'Conectado a Supabase'
         : 'Modo local (sin nube)';
+    _lastSavedAt = DateTime.now();
     _isLoading = false;
     notifyListeners();
   }
@@ -160,6 +199,9 @@ class StudioController extends ChangeNotifier {
   // NAVIGATION & UI PREFERENCES
   // ---------------------------------------------------------------------------
   void setTab(StudioTab tab) {
+    if (_activeTab == tab) return;
+    _flushActiveEditors();
+    flushPendingLocalSave();
     _activeTab = tab;
     notifyListeners();
   }
@@ -195,6 +237,8 @@ class StudioController extends ChangeNotifier {
   }
 
   void selectProject(String projectId) {
+    _flushActiveEditors();
+    flushPendingLocalSave();
     _activeProjectId = projectId;
     _filterCharacterId = null;
     _filterActId = null;
@@ -205,6 +249,8 @@ class StudioController extends ChangeNotifier {
   }
 
   void selectEpisode(String episodeId) {
+    _flushActiveEditors();
+    flushPendingLocalSave();
     _activeEpisodeId = episodeId;
     _filterCharacterId = null;
     _filterActId = null;
@@ -1251,7 +1297,10 @@ class StudioController extends ChangeNotifier {
     _localSaveTimer?.cancel();
     _localSaveTimer = null;
     _hasUnsavedLocalChanges = false;
-    syncService.saveLocalProjects(_projects);
+    syncService.saveLocalProjects(_projects).then((_) {
+      _lastSavedAt = DateTime.now();
+      if (!_isDisposed) notifyListeners();
+    });
   }
 
   void _persistAndSync(
@@ -1260,24 +1309,37 @@ class StudioController extends ChangeNotifier {
   }) {
     if (!syncService.isCloudConnected) {
       _syncState = SyncStatusState.localOnly;
-      _syncMessage = 'Guardado local';
+      _syncMessage = immediateSave ? 'Guardado local' : 'Guardando...';
     } else {
       _syncState = SyncStatusState.syncing;
       _syncMessage = 'Sincronizando...';
     }
-    notifyListeners();
 
     if (immediateSave) {
       _localSaveTimer?.cancel();
       _localSaveTimer = null;
       _hasUnsavedLocalChanges = false;
-      syncService.saveLocalProjects(_projects);
+      notifyListeners();
+      syncService.saveLocalProjects(_projects).then((_) {
+        _lastSavedAt = DateTime.now();
+        if (!syncService.isCloudConnected) {
+          _syncMessage = 'Guardado local';
+        }
+        if (!_isDisposed) notifyListeners();
+      });
     } else {
       _hasUnsavedLocalChanges = true;
+      notifyListeners();
       _localSaveTimer?.cancel();
-      _localSaveTimer = Timer(const Duration(milliseconds: 800), () {
+      _localSaveTimer = Timer(const Duration(milliseconds: 650), () {
         _hasUnsavedLocalChanges = false;
-        syncService.saveLocalProjects(_projects);
+        syncService.saveLocalProjects(_projects).then((_) {
+          _lastSavedAt = DateTime.now();
+          if (!syncService.isCloudConnected) {
+            _syncMessage = 'Guardado local';
+          }
+          if (!_isDisposed) notifyListeners();
+        });
       });
     }
 
@@ -1293,15 +1355,17 @@ class StudioController extends ChangeNotifier {
         _syncState = SyncStatusState.error;
         _syncMessage = 'Guardado local (sin conexión nube)';
       }
-      notifyListeners();
+      if (!_isDisposed) notifyListeners();
     });
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _localSaveTimer?.cancel();
     _autoSyncTimer?.cancel();
     _recordingTickTimer?.cancel();
+    _editorFlushers.clear();
     agents.dispose();
     audioService.dispose();
     super.dispose();

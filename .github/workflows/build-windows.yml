@@ -55,19 +55,18 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: StoryFrame Studio v1.5.0 (Windows x64)
+          tag_name: v1.5.1
+          name: StoryFrame Studio v1.5.1 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.5.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.5.1 — Escritorio Windows (x64)
 
-            Novedades en v1.5.0:
-            - **Identidad Verbal en la Biblia del Proyecto (Muletillas, Fórmulas Narrativas y Gags Recurrentes)**:
-              - Gestiona frases literales o plantillas con `[huecos]` (ej. `«En este pueblo, [regla absurda]…»`), categoría (`Apertura / Gancho`, `Muletilla / Diálogo`, `Remate cómico`, `Gag recurrente`), personaje opcional, nota de tono y marca **`Obligatoria (mín. 1 escena por episodio)`** vs **`Opcional / Rotativa`**.
-            - **Verificador en vivo e inserción rápida en `Guión (5 Actos)`**:
-              - Píldora `Muletillas: X/Y` que detecta automáticamente (incluso en plantillas con `[huecos]`) cuáles ya aparecen en el episodio, con checklist interactivo y chips de inserción en 1 clic dentro de cada Beat.
-            - **Conectado a los Agentes Gemini y Prompts IA**:
-              - El **Agente 1 (Ideador)** aprovecha las fórmulas de apertura, el **Agente 2 (Crítico)** evalúa su uso natural, el **Agente 3 (Guionista 5 Actos)** integra al menos 1 vez cada muletilla obligatoria sin sonar repetitivo, y **Prompts IA** añade la nota de tono cuando la escena usa una muletilla.
+            Correcciones y mejoras de confiabilidad en v1.5.1:
+            - **Guardado blindado de la Biblia y del Storyboard**:
+              - Volcado automático garantizado al cambiar de pestaña, cambiar de proyecto/episodio o cerrar/minimizar la ventana (evita que se pierda texto pegado si cambias rápido de vista).
+              - Nueva barra superior en **Biblia del Proyecto** con estado en vivo (**`Biblia guardada en el dispositivo (HH:mm:ss)`**) y botón explícito **`Guardar Biblia ahora`**.
+            - **Contexto completo en Agentes Gemini**: ahora `buildCompactBible` también incluye **Notas generales de dirección, ritmo y sonido** y las **Notas de personalidad/lore** de cada personaje.
+            - **Reintento automático ante picos `503` / `429`** de Google Gemini API (hasta 2 reintentos automáticos antes de mostrar error).
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

@@ -266,10 +266,13 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
   bool _hasPendingContextEdit = false;
   bool _isDropHovered = false;
 
+  void _onControllerFlush() => _flushContextEdit(immediateSave: true);
+
   @override
   void initState() {
     super.initState();
     _contextCtrl = TextEditingController(text: widget.scene.contextText);
+    widget.controller.registerEditorFlusher(_onControllerFlush);
   }
 
   @override
@@ -283,6 +286,7 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
 
   @override
   void dispose() {
+    widget.controller.unregisterEditorFlusher(_onControllerFlush);
     _contextDebounceTimer?.cancel();
     _contextCtrl.dispose();
     super.dispose();

@@ -25,18 +25,31 @@ class StoryFrameApp extends StatefulWidget {
   State<StoryFrameApp> createState() => _StoryFrameAppState();
 }
 
-class _StoryFrameAppState extends State<StoryFrameApp> {
+class _StoryFrameAppState extends State<StoryFrameApp>
+    with WidgetsBindingObserver {
   final StudioController _controller = StudioController();
   ThemeMode _themeMode = ThemeMode.light;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller.initialize();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _controller.flushAllBeforeExit();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
