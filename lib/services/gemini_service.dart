@@ -47,8 +47,6 @@ class GeminiReferenceImage {
 }
 
 class GeminiService {
-  static const _baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-
   static const _kApiKey = 'storyframe_gemini_api_key';
   static const _kFastModel = 'storyframe_gemini_fast_model';
   static const _kWriterModel = 'storyframe_gemini_writer_model';
@@ -56,6 +54,8 @@ class GeminiService {
   static const _kPauseSteps = 'storyframe_gemini_pause_steps';
   static const _kTokenLimit = 'storyframe_gemini_token_limit';
   static const _kDiscoveredModels = 'storyframe_gemini_discovered_models';
+  static const _kProfilesJson = 'storyframe_ai_profiles_v1';
+  static const _kStageRoutesJson = 'storyframe_ai_stage_routes_v1';
 
   GeminiConfig _config = const GeminiConfig();
   GeminiConfig get config => _config;
@@ -74,6 +74,66 @@ class GeminiService {
     final limit = prefs.getInt(_kTokenLimit) ?? 100000;
     final discovered = prefs.getStringList(_kDiscoveredModels) ?? const [];
 
+    List<AiApiProfile> profiles = [];
+    final rawProfiles = prefs.getString(_kProfilesJson);
+    if (rawProfiles != null && rawProfiles.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawProfiles);
+        if (decoded is List) {
+          profiles = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(AiApiProfile.fromMap)
+              .where((p) => p.id.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+    }
+
+    final stageAssignments = <AgentStageId, AgentModelAssignment>{};
+    final rawRoutes = prefs.getString(_kStageRoutesJson);
+    if (rawRoutes != null && rawRoutes.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawRoutes);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final stage = AgentStageId.values
+                .where((s) => s.name == entry.key.toString())
+                .firstOrNull;
+            if (stage == null || entry.value is! Map<String, dynamic>) continue;
+            stageAssignments[stage] = AgentModelAssignment.fromMap(
+              entry.value as Map<String, dynamic>,
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Automatic seamless migration from single legacy Gemini API Key
+    if (profiles.isEmpty && apiKey.trim().isNotEmpty) {
+      final primary = AiApiProfile(
+        id: 'gemini_primary',
+        name: 'Gemini Principal',
+        provider: AiProviderType.gemini,
+        apiKey: apiKey.trim(),
+        notes: 'Migrado automáticamente desde tu configuración previa',
+        discoveredModels: discovered,
+      );
+      profiles = [primary];
+      for (final stage in AgentStageId.values) {
+        final m = switch (stage) {
+          AgentStageId.ideator || AgentStageId.critic => fast,
+          AgentStageId.screenwriter ||
+          AgentStageId.storyboardDirector =>
+            writer,
+          AgentStageId.keyframeArtist => img,
+        };
+        stageAssignments[stage] = AgentModelAssignment(
+          profileId: primary.id,
+          model: m,
+        );
+      }
+    }
+
     _config = GeminiConfig(
       apiKey: apiKey,
       fastModel: fast,
@@ -82,83 +142,238 @@ class GeminiService {
       pauseBetweenSteps: pause,
       tokenBudgetLimit: limit,
       discoveredModels: discovered,
+      profiles: profiles,
+      stageAssignments: stageAssignments,
     );
     return _config;
   }
 
   Future<void> saveConfig(GeminiConfig next) async {
-    _config = next;
+    // Keep legacy apiKey synced with first Gemini profile for backwards compatibility
+    final firstGemini = next.profiles
+        .where((p) => p.provider == AiProviderType.gemini && p.hasApiKey)
+        .firstOrNull;
+    final syncedLegacyKey = next.apiKey.trim().isNotEmpty
+        ? next.apiKey.trim()
+        : (firstGemini?.apiKey.trim() ?? '');
+
+    final normalized = next.copyWith(apiKey: syncedLegacyKey);
+    _config = normalized;
+
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kApiKey, next.apiKey.trim());
-    await prefs.setString(_kFastModel, next.fastModel.trim());
-    await prefs.setString(_kWriterModel, next.writerModel.trim());
-    await prefs.setString(_kImageModel, next.imageModel.trim());
-    await prefs.setBool(_kPauseSteps, next.pauseBetweenSteps);
-    await prefs.setInt(_kTokenLimit, next.tokenBudgetLimit);
-    await prefs.setStringList(_kDiscoveredModels, next.discoveredModels);
+    await prefs.setString(_kApiKey, normalized.apiKey.trim());
+    await prefs.setString(_kFastModel, normalized.fastModel.trim());
+    await prefs.setString(_kWriterModel, normalized.writerModel.trim());
+    await prefs.setString(_kImageModel, normalized.imageModel.trim());
+    await prefs.setBool(_kPauseSteps, normalized.pauseBetweenSteps);
+    await prefs.setInt(_kTokenLimit, normalized.tokenBudgetLimit);
+    await prefs.setStringList(_kDiscoveredModels, normalized.discoveredModels);
+    await prefs.setString(
+      _kProfilesJson,
+      jsonEncode(normalized.profiles.map((p) => p.toMap()).toList()),
+    );
+    await prefs.setString(
+      _kStageRoutesJson,
+      jsonEncode({
+        for (final entry in normalized.stageAssignments.entries)
+          entry.key.name: entry.value.toMap(),
+      }),
+    );
   }
 
   // ---------------------------------------------------------------------------
-  // TEST CONNECTION & DISCOVER LIVE MODELS ON USER'S API KEY
+  // TEST CONNECTION & DISCOVER LIVE MODELS FOR ANY API PROFILE
   // ---------------------------------------------------------------------------
   Future<List<String>> testAndListModels({String? apiKeyOverride}) async {
     final key = (apiKeyOverride ?? _config.apiKey).trim();
-    if (key.length < 16) {
-      throw Exception('Ingresa una Gemini API Key válida de Google AI Studio.');
+    return testAndListModelsForProfile(
+      AiApiProfile(
+        id: 'test',
+        name: 'Gemini',
+        provider: AiProviderType.gemini,
+        apiKey: key,
+      ),
+    );
+  }
+
+  Future<List<String>> testAndListModelsForProfile(AiApiProfile profile) async {
+    final key = profile.apiKey.trim();
+    if (key.length < 8) {
+      throw Exception('Ingresa una API Key válida para "${profile.name}".');
     }
 
-    final uri = Uri.parse('$_baseUrl/models?pageSize=100');
-    final resp = await http
-        .get(
-          uri,
-          headers: {
-            'x-goog-api-key': key,
-            'Accept': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 25));
+    switch (profile.provider) {
+      case AiProviderType.gemini:
+        final uri = Uri.parse('${profile.effectiveBaseUrl}/models?pageSize=100');
+        final resp = await http
+            .get(
+              uri,
+              headers: {
+                'x-goog-api-key': key,
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 25));
 
-    if (resp.statusCode != 200) {
-      throw Exception(_extractApiError(resp.body, resp.statusCode));
-    }
+        if (resp.statusCode != 200) {
+          throw Exception(_extractApiError(resp.body, resp.statusCode));
+        }
 
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-    final rawModels = (decoded['models'] as List?) ?? const [];
-    final names = <String>[];
-    for (final item in rawModels) {
-      if (item is! Map<String, dynamic>) continue;
-      final methods = (item['supportedGenerationMethods'] as List?) ?? const [];
-      if (!methods.contains('generateContent')) continue;
-      final fullName = (item['name'] ?? '').toString();
-      final shortName = fullName.startsWith('models/')
-          ? fullName.substring('models/'.length)
-          : fullName;
-      if (shortName.contains('gemini')) {
-        names.add(shortName);
-      }
+        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        final rawModels = (decoded['models'] as List?) ?? const [];
+        final names = <String>[];
+        for (final item in rawModels) {
+          if (item is! Map<String, dynamic>) continue;
+          final methods =
+              (item['supportedGenerationMethods'] as List?) ?? const [];
+          if (!methods.contains('generateContent') &&
+              !methods.contains('predict')) {
+            continue;
+          }
+          final fullName = (item['name'] ?? '').toString();
+          final shortName = fullName.startsWith('models/')
+              ? fullName.substring('models/'.length)
+              : fullName;
+          final lower = shortName.toLowerCase();
+          if (lower.contains('gemini') ||
+              lower.contains('banana') ||
+              lower.contains('imagen')) {
+            names.add(shortName);
+          }
+        }
+        names.sort();
+        return names;
+
+      case AiProviderType.openAiCompatible:
+        final uri = Uri.parse('${profile.effectiveBaseUrl}/models');
+        final resp = await http
+            .get(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $key',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 25));
+
+        if (resp.statusCode != 200) {
+          throw Exception(_extractApiError(resp.body, resp.statusCode));
+        }
+        final decoded = jsonDecode(resp.body);
+        final list = decoded is Map<String, dynamic>
+            ? (decoded['data'] as List?) ?? const []
+            : const [];
+        final names = <String>[];
+        for (final item in list) {
+          if (item is Map<String, dynamic> && item['id'] != null) {
+            names.add(item['id'].toString());
+          }
+        }
+        names.sort();
+        return names;
+
+      case AiProviderType.anthropic:
+        final uri = Uri.parse('${profile.effectiveBaseUrl}/models');
+        final resp = await http
+            .get(
+              uri,
+              headers: {
+                'x-api-key': key,
+                'anthropic-version': '2023-06-01',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 25));
+
+        if (resp.statusCode == 200) {
+          final decoded = jsonDecode(resp.body);
+          final list = decoded is Map<String, dynamic>
+              ? (decoded['data'] as List?) ?? const []
+              : const [];
+          final names = <String>[];
+          for (final item in list) {
+            if (item is Map<String, dynamic> && item['id'] != null) {
+              names.add(item['id'].toString());
+            }
+          }
+          if (names.isNotEmpty) {
+            names.sort();
+            return names;
+          }
+          return GeminiConfig.recommendedAnthropicModels;
+        }
+        throw Exception(_extractApiError(resp.body, resp.statusCode));
     }
-    names.sort();
-    return names;
+  }
+
+  AiApiProfile _requireProfile(AiApiProfile? explicit) {
+    if (explicit != null && explicit.hasApiKey) return explicit;
+    final first = _config.configuredProfiles.firstOrNull;
+    if (first != null) return first;
+    if (_config.apiKey.trim().length >= 16) {
+      return AiApiProfile(
+        id: 'gemini_legacy',
+        name: 'Gemini Principal',
+        provider: AiProviderType.gemini,
+        apiKey: _config.apiKey.trim(),
+      );
+    }
+    throw Exception(
+      'Configura al menos una API Key en el botón "APIs IA" antes de ejecutar los agentes.',
+    );
   }
 
   // ---------------------------------------------------------------------------
-  // STRICT JSON GENERATION (LOW TOKENS, ZERO CHIT-CHAT)
+  // STRICT JSON GENERATION (MULTI-PROVIDER: GEMINI, OPENAI-COMPAT, ANTHROPIC)
   // ---------------------------------------------------------------------------
   Future<GeminiJsonResult> generateJson({
     required String model,
     required String systemInstruction,
     required String userPrompt,
     double temperature = 0.65,
+    AiApiProfile? profile,
   }) async {
-    final key = _config.apiKey.trim();
-    if (key.length < 16) {
-      throw Exception(
-        'Configura tu Gemini API Key primero en el botón "Gemini API".',
-      );
+    final resolvedProfile = _requireProfile(profile);
+    switch (resolvedProfile.provider) {
+      case AiProviderType.gemini:
+        return _generateJsonGemini(
+          profile: resolvedProfile,
+          model: model,
+          systemInstruction: systemInstruction,
+          userPrompt: userPrompt,
+          temperature: temperature,
+        );
+      case AiProviderType.openAiCompatible:
+        return _generateJsonOpenAiCompatible(
+          profile: resolvedProfile,
+          model: model,
+          systemInstruction: systemInstruction,
+          userPrompt: userPrompt,
+          temperature: temperature,
+        );
+      case AiProviderType.anthropic:
+        return _generateJsonAnthropic(
+          profile: resolvedProfile,
+          model: model,
+          systemInstruction: systemInstruction,
+          userPrompt: userPrompt,
+          temperature: temperature,
+        );
     }
+  }
 
+  Future<GeminiJsonResult> _generateJsonGemini({
+    required AiApiProfile profile,
+    required String model,
+    required String systemInstruction,
+    required String userPrompt,
+    required double temperature,
+  }) async {
+    final key = profile.apiKey.trim();
     final cleanModel = model.trim().replaceFirst('models/', '');
-    final uri = Uri.parse('$_baseUrl/models/$cleanModel:generateContent');
+    final uri = Uri.parse(
+      '${profile.effectiveBaseUrl}/models/$cleanModel:generateContent',
+    );
     final body = {
       'systemInstruction': {
         'parts': [
@@ -231,22 +446,178 @@ class GeminiService {
     return GeminiJsonResult(data: parsedJson, rawText: rawText, usage: usage);
   }
 
+  Future<GeminiJsonResult> _generateJsonOpenAiCompatible({
+    required AiApiProfile profile,
+    required String model,
+    required String systemInstruction,
+    required String userPrompt,
+    required double temperature,
+  }) async {
+    final key = profile.apiKey.trim();
+    final uri = Uri.parse('${profile.effectiveBaseUrl}/chat/completions');
+
+    Future<http.Response> send({required bool withJsonFormat}) {
+      final body = <String, dynamic>{
+        'model': model.trim(),
+        'temperature': temperature,
+        'messages': [
+          {'role': 'system', 'content': systemInstruction},
+          {'role': 'user', 'content': userPrompt},
+        ],
+        if (withJsonFormat) 'response_format': {'type': 'json_object'},
+      };
+      return http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $key',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 120));
+    }
+
+    late http.Response resp;
+    bool useJsonFormat = true;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      resp = await send(withJsonFormat: useJsonFormat);
+      if (resp.statusCode == 400 &&
+          useJsonFormat &&
+          resp.body.toLowerCase().contains('response_format')) {
+        useJsonFormat = false;
+        resp = await send(withJsonFormat: false);
+      }
+      if (resp.statusCode == 200) break;
+      final isTransient = resp.statusCode == 503 || resp.statusCode == 429;
+      if (!isTransient || attempt == 2) break;
+      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
+    }
+
+    if (resp.statusCode != 200) {
+      throw Exception(_extractApiError(resp.body, resp.statusCode));
+    }
+
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final rawUsage = decoded['usage'];
+    final usage = rawUsage is Map<String, dynamic>
+        ? TokenUsage(
+            inputTokens: (rawUsage['prompt_tokens'] as num?)?.toInt() ?? 0,
+            outputTokens: (rawUsage['completion_tokens'] as num?)?.toInt() ?? 0,
+          )
+        : const TokenUsage();
+
+    final choices = (decoded['choices'] as List?) ?? const [];
+    if (choices.isEmpty) {
+      throw Exception('${profile.name} no devolvió respuesta.');
+    }
+    final message = (choices.first as Map<String, dynamic>)['message']
+        as Map<String, dynamic>?;
+    final rawText = (message?['content'] ?? '').toString().trim();
+    if (rawText.isEmpty) {
+      throw Exception('${profile.name} devolvió una respuesta vacía.');
+    }
+    final parsedJson = _decodeLenientJson(rawText);
+    return GeminiJsonResult(data: parsedJson, rawText: rawText, usage: usage);
+  }
+
+  Future<GeminiJsonResult> _generateJsonAnthropic({
+    required AiApiProfile profile,
+    required String model,
+    required String systemInstruction,
+    required String userPrompt,
+    required double temperature,
+  }) async {
+    final key = profile.apiKey.trim();
+    final uri = Uri.parse('${profile.effectiveBaseUrl}/messages');
+    final body = {
+      'model': model.trim(),
+      'max_tokens': 4096,
+      'temperature': temperature,
+      'system': systemInstruction,
+      'messages': [
+        {'role': 'user', 'content': userPrompt},
+      ],
+    };
+
+    late http.Response resp;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      resp = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': key,
+              'anthropic-version': '2023-06-01',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 120));
+
+      if (resp.statusCode == 200) break;
+      final isTransient = resp.statusCode == 529 ||
+          resp.statusCode == 503 ||
+          resp.statusCode == 429;
+      if (!isTransient || attempt == 2) break;
+      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
+    }
+
+    if (resp.statusCode != 200) {
+      throw Exception(_extractApiError(resp.body, resp.statusCode));
+    }
+
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final rawUsage = decoded['usage'];
+    final usage = rawUsage is Map<String, dynamic>
+        ? TokenUsage(
+            inputTokens: (rawUsage['input_tokens'] as num?)?.toInt() ?? 0,
+            outputTokens: (rawUsage['output_tokens'] as num?)?.toInt() ?? 0,
+          )
+        : const TokenUsage();
+
+    final contentList = (decoded['content'] as List?) ?? const [];
+    final buf = StringBuffer();
+    for (final block in contentList) {
+      if (block is Map<String, dynamic> && block['text'] is String) {
+        buf.write(block['text']);
+      }
+    }
+    final rawText = buf.toString().trim();
+    if (rawText.isEmpty) {
+      throw Exception('${profile.name} devolvió una respuesta vacía.');
+    }
+    final parsedJson = _decodeLenientJson(rawText);
+    return GeminiJsonResult(data: parsedJson, rawText: rawText, usage: usage);
+  }
+
   // ---------------------------------------------------------------------------
-  // MULTIMODAL KEYFRAME IMAGE GENERATION (WITH TURNAROUND 360° REFERENCES)
+  // MULTIMODAL KEYFRAME IMAGE GENERATION (GEMINI NANO BANANA + OPENAI IMAGES)
   // ---------------------------------------------------------------------------
   Future<GeminiImageResult> generateKeyframeImage({
     required String model,
     required String prompt,
     required String aspectRatio,
     List<GeminiReferenceImage> referenceImages = const [],
+    AiApiProfile? profile,
   }) async {
-    final key = _config.apiKey.trim();
-    if (key.length < 16) {
+    final resolvedProfile = _requireProfile(profile);
+
+    if (resolvedProfile.provider == AiProviderType.anthropic) {
       throw Exception(
-        'Configura tu Gemini API Key primero en el botón "Gemini API".',
+        'Anthropic Claude no genera imágenes directamente. En "APIs IA → Rutas por Agente", asigna al Agente 5 un perfil de Google Gemini (Nano Banana) o OpenAI Images.',
       );
     }
 
+    if (resolvedProfile.provider == AiProviderType.openAiCompatible) {
+      return _generateImageOpenAiCompatible(
+        profile: resolvedProfile,
+        model: model,
+        prompt: prompt,
+        aspectRatio: aspectRatio,
+      );
+    }
+
+    final key = resolvedProfile.apiKey.trim();
     final parts = <Map<String, dynamic>>[];
 
     // Attach up to 4 visual references (Style Ref + Turnaround Sheets 360° + Location ref)
@@ -267,7 +638,9 @@ class GeminiService {
     parts.add({'text': prompt});
 
     final cleanModel = model.trim().replaceFirst('models/', '');
-    final uri = Uri.parse('$_baseUrl/models/$cleanModel:generateContent');
+    final uri = Uri.parse(
+      '${resolvedProfile.effectiveBaseUrl}/models/$cleanModel:generateContent',
+    );
 
     Future<http.Response> sendReq({required bool includeImageConfig}) {
       final genConfig = <String, dynamic>{
@@ -295,10 +668,20 @@ class GeminiService {
           .timeout(const Duration(seconds: 120));
     }
 
-    var resp = await sendReq(includeImageConfig: true);
-    if (resp.statusCode == 400 &&
-        resp.body.toLowerCase().contains('imageconfig')) {
-      resp = await sendReq(includeImageConfig: false);
+    late http.Response resp;
+    bool useImgCfg = true;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      resp = await sendReq(includeImageConfig: useImgCfg);
+      if (resp.statusCode == 400 &&
+          useImgCfg &&
+          resp.body.toLowerCase().contains('imageconfig')) {
+        useImgCfg = false;
+        resp = await sendReq(includeImageConfig: false);
+      }
+      if (resp.statusCode == 200) break;
+      final isTransient = resp.statusCode == 503 || resp.statusCode == 429;
+      if (!isTransient || attempt == 2) break;
+      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
     }
 
     if (resp.statusCode != 200) {
@@ -323,7 +706,8 @@ class GeminiService {
     for (final p in respParts) {
       if (p is! Map<String, dynamic>) continue;
       if (p['thought'] == true) continue;
-      final inline = (p['inlineData'] ?? p['inline_data']) as Map<String, dynamic>?;
+      final inline =
+          (p['inlineData'] ?? p['inline_data']) as Map<String, dynamic>?;
       if (inline != null && inline['data'] is String) {
         base64Img = inline['data'] as String;
         mime = (inline['mimeType'] ?? inline['mime_type'] ?? 'image/png')
@@ -335,7 +719,7 @@ class GeminiService {
 
     if (base64Img == null || base64Img.isEmpty) {
       throw Exception(
-        'El modelo "$cleanModel" respondió texto sin imagen. Verifica usar un modelo de imagen como gemini-3.1-flash-lite-image, gemini-2.5-flash-image o gemini-3-pro-image-preview.',
+        'El modelo "$cleanModel" respondió texto sin imagen. Verifica usar un modelo de imagen Nano Banana (ej. gemini-nano-banana-3, gemini-3.1-flash-lite-image o gemini-2.5-flash-image).',
       );
     }
 
@@ -350,6 +734,68 @@ class GeminiService {
       extension: ext,
       usage: usage,
       caption: captionBuf.toString().trim(),
+    );
+  }
+
+  Future<GeminiImageResult> _generateImageOpenAiCompatible({
+    required AiApiProfile profile,
+    required String model,
+    required String prompt,
+    required String aspectRatio,
+  }) async {
+    final key = profile.apiKey.trim();
+    final uri = Uri.parse('${profile.effectiveBaseUrl}/images/generations');
+    final size = switch (aspectRatio) {
+      '9:16' || '3:4' => '1024x1536',
+      '1:1' => '1024x1024',
+      _ => '1536x1024',
+    };
+    final body = {
+      'model': model.trim(),
+      'prompt': prompt,
+      'size': size,
+      'n': 1,
+    };
+    final resp = await http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $key',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 120));
+
+    if (resp.statusCode != 200) {
+      throw Exception(_extractApiError(resp.body, resp.statusCode));
+    }
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final dataList = (decoded['data'] as List?) ?? const [];
+    if (dataList.isEmpty || dataList.first is! Map<String, dynamic>) {
+      throw Exception('${profile.name} no devolvió ninguna imagen.');
+    }
+    final item = dataList.first as Map<String, dynamic>;
+    Uint8List? bytes;
+    if (item['b64_json'] is String && (item['b64_json'] as String).isNotEmpty) {
+      bytes = base64Decode(item['b64_json'] as String);
+    } else if (item['url'] is String && (item['url'] as String).isNotEmpty) {
+      final dl = await http
+          .get(Uri.parse(item['url'] as String))
+          .timeout(const Duration(seconds: 30));
+      if (dl.statusCode == 200 && dl.bodyBytes.isNotEmpty) {
+        bytes = dl.bodyBytes;
+      }
+    }
+    if (bytes == null || bytes.isEmpty) {
+      throw Exception('No se pudo descargar la imagen generada por ${profile.name}.');
+    }
+    return GeminiImageResult(
+      bytes: bytes,
+      mimeType: 'image/png',
+      extension: 'png',
+      usage: const TokenUsage(),
+      caption: (item['revised_prompt'] ?? '').toString(),
     );
   }
 

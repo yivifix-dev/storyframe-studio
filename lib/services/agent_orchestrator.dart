@@ -332,13 +332,17 @@ class AgentOrchestrator extends ChangeNotifier {
     String seedPrompt = '',
   }) async {
     const stage = AgentStageId.ideator;
-    final model = gemini.config.fastModel;
+    final route = gemini.config.resolveStage(stage);
+    final model = route.model;
+    final modelTag =
+        route.profile != null ? '${route.profile!.name} · $model' : model;
     _currentProjectId = project.id;
     _currentEpisodeId = episode.id;
     _seedPrompt = seedPrompt;
     _ensureActiveSession();
     _statuses[stage] = AgentStepStatus.running;
-    _currentActivity = 'Agente 1 (Ideador) generando propuestas de episodio...';
+    _currentActivity =
+        'Agente 1 (Ideador) generando propuestas vía ${route.profile?.name ?? "API"}...';
     notifyListeners();
 
     final compactBible = GeminiService.buildCompactBible(project);
@@ -372,6 +376,7 @@ Devuelve ÚNICAMENTE JSON válido con este formato exacto:
     try {
       final res = await gemini.generateJson(
         model: model,
+        profile: route.profile,
         systemInstruction:
             'Eres un Showrunner experto en series episódicas para animación y video IA. Responde en español, conciso, creativo y estrictamente fiel a la Biblia del proyecto. Devuelve SOLO JSON.',
         userPrompt: userPrompt,
@@ -402,7 +407,7 @@ Devuelve ÚNICAMENTE JSON válido con este formato exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 1 · Ideador',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: 'Generó ${parsed.length} propuestas para Ep.${episode.episodeNumber}.',
         usage: res.usage,
         contextSnapshot: userPrompt,
@@ -414,7 +419,7 @@ Devuelve ÚNICAMENTE JSON válido con este formato exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 1 · Ideador',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: e.toString(),
         contextSnapshot: userPrompt,
         isError: true,
@@ -433,9 +438,13 @@ Devuelve ÚNICAMENTE JSON válido con este formato exacto:
       throw Exception('Ejecuta primero el Agente 1 (Ideador) para tener ideas que analizar.');
     }
     const stage = AgentStageId.critic;
-    final model = gemini.config.fastModel;
+    final route = gemini.config.resolveStage(stage);
+    final model = route.model;
+    final modelTag =
+        route.profile != null ? '${route.profile!.name} · $model' : model;
     _statuses[stage] = AgentStepStatus.running;
-    _currentActivity = 'Agente 2 (Crítico) evaluando retención y viabilidad IA...';
+    _currentActivity =
+        'Agente 2 (Crítico) evaluando retención vía ${route.profile?.name ?? "API"}...';
     notifyListeners();
 
     final compactBible = GeminiService.buildCompactBible(project);
@@ -475,6 +484,7 @@ Devuelve SOLO JSON exacto:
     try {
       final res = await gemini.generateJson(
         model: model,
+        profile: route.profile,
         systemInstruction:
             'Eres un Analista de Guión y Productor de Video IA estricto y objetivo. Evalúa ideas en español con criterio comercial y técnico. Devuelve SOLO JSON.',
         userPrompt: userPrompt,
@@ -513,7 +523,7 @@ Devuelve SOLO JSON exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 2 · Crítico',
-        modelUsed: model,
+        modelUsed: modelTag,
         message:
             'Recomendó "${_ideas.first.title}" (${_ideas.first.criticScore ?? 0}/100). Esperando selección del director.',
         usage: res.usage,
@@ -526,7 +536,7 @@ Devuelve SOLO JSON exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 2 · Crítico',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: e.toString(),
         contextSnapshot: userPrompt,
         isError: true,
@@ -546,11 +556,14 @@ Devuelve SOLO JSON exacto:
     StoryAct? singleActToRegenerate,
   }) async {
     const stage = AgentStageId.screenwriter;
-    final model = gemini.config.writerModel;
+    final route = gemini.config.resolveStage(stage);
+    final model = route.model;
+    final modelTag =
+        route.profile != null ? '${route.profile!.name} · $model' : model;
     _statuses[stage] = AgentStepStatus.running;
     _currentActivity = singleActToRegenerate != null
-        ? 'Agente 3 (Guionista) reescribiendo ${singleActToRegenerate.shortLabel}...'
-        : 'Agente 3 (Guionista) escribiendo estructura de ${project.defaultActCount} Actos, Escaleta y Libreto...';
+        ? 'Agente 3 (Guionista) reescribiendo ${singleActToRegenerate.shortLabel} vía ${route.profile?.name ?? "API"}...'
+        : 'Agente 3 (Guionista) escribiendo ${project.defaultActCount} Actos vía ${route.profile?.name ?? "API"}...';
     notifyListeners();
 
     final compactBible = GeminiService.buildCompactBible(project);
@@ -633,6 +646,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
     try {
       final res = await gemini.generateJson(
         model: model,
+        profile: route.profile,
         systemInstruction:
             'Eres un Guionista Jefe de series episódicas animadas y video IA. Escribes en español con ritmo visual cinematográfico, diálogos naturales y cero relleno. Respetas la Biblia del Proyecto como referencia base y manejas variaciones temporales de personajes con coherencia. Devuelve SOLO JSON.',
         userPrompt: userPrompt,
@@ -733,7 +747,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 3 · Guionista 5 Actos',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: _currentActivity,
         usage: res.usage,
         contextSnapshot: userPrompt,
@@ -750,7 +764,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 3 · Guionista 5 Actos',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: e.toString(),
         contextSnapshot: userPrompt,
         isError: true,
@@ -779,7 +793,10 @@ Devuelve SOLO JSON válido con este esquema exacto:
     }
 
     const stage = AgentStageId.storyboardDirector;
-    final model = gemini.config.writerModel;
+    final route = gemini.config.resolveStage(stage);
+    final model = route.model;
+    final modelTag =
+        route.profile != null ? '${route.profile!.name} · $model' : model;
     _statuses[stage] = AgentStepStatus.running;
     _isBatchRunning = true;
     _cancelRequested = false;
@@ -799,7 +816,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
       for (final act in targetActs) {
         if (_cancelRequested) break;
         _currentActivity =
-            'Agente 4 (Director Storyboard) planificando planos para ${act.shortLabel}...';
+            'Agente 4 (Director Storyboard) planificando ${act.shortLabel} vía ${route.profile?.name ?? "API"}...';
         notifyListeners();
 
         final beatsBlock = act.beats.isEmpty
@@ -870,6 +887,7 @@ Devuelve SOLO JSON válido:
 
         final res = await gemini.generateJson(
           model: model,
+          profile: route.profile,
           systemInstruction:
               'Eres un Director de Fotografía y Storyboard especializado en animación con IA (Veo, Kling, Runway, Nano Banana). Diseñas secuencias claras, sin saltos de eje y con continuidad visual impecable (incluyendo variaciones temporales de personajes según la trama). Responde en español y devuelve SOLO JSON.',
           userPrompt: userPrompt,
@@ -964,7 +982,7 @@ Devuelve SOLO JSON válido:
         _log(
           stage: stage,
           agentLabel: 'Agente 4 · Director Storyboard',
-          modelUsed: model,
+          modelUsed: modelTag,
           message:
               '${act.shortLabel}: diseñó $actScenesCount viñetas enlazadas con continuidad.',
           usage: res.usage,
@@ -986,7 +1004,7 @@ Devuelve SOLO JSON válido:
       _log(
         stage: stage,
         agentLabel: 'Agente 4 · Director Storyboard',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: e.toString(),
         isError: true,
       );
@@ -1008,11 +1026,14 @@ Devuelve SOLO JSON válido:
     StoryScene? previousScene,
   }) async {
     const stage = AgentStageId.keyframeArtist;
-    final model = gemini.config.imageModel;
+    final route = gemini.config.resolveStage(stage);
+    final model = route.model;
+    final modelTag =
+        route.profile != null ? '${route.profile!.name} · $model' : model;
     final wasBatch = _isBatchRunning;
     _statuses[stage] = AgentStepStatus.running;
     _currentActivity =
-        'Agente 5 (Artista Keyframes) generando imagen para Escena #${(scene.position + 1).toString().padLeft(2, '0')}...';
+        'Agente 5 (Artista Keyframes) generando Escena #${(scene.position + 1).toString().padLeft(2, '0')} vía ${route.profile?.name ?? "API"}...';
     notifyListeners();
 
     // Build filtered multimodal references: Project Visual Style Ref + Turnaround Sheets 360° + Location ref!
@@ -1077,6 +1098,7 @@ $prompt
     try {
       final imgRes = await gemini.generateKeyframeImage(
         model: model,
+        profile: route.profile,
         prompt: conciseImagePrompt,
         aspectRatio: scene.aspectRatio,
         referenceImages: refs,
@@ -1092,9 +1114,9 @@ $prompt
       _log(
         stage: stage,
         agentLabel: 'Agente 5 · Artista Keyframes',
-        modelUsed: model,
+        modelUsed: modelTag,
         message:
-            'Escena #${(scene.position + 1).toString().padLeft(2, '0')} ("${scene.title}") generada usando ${refs.length} ref(s) de Turnaround/Escenario.',
+            'Escena #${(scene.position + 1).toString().padLeft(2, '0')} ("${scene.title}") generada usando ${refs.length} ref(s) de Estilo/Turnaround/Escenario.',
         usage: imgRes.usage,
         contextSnapshot: conciseImagePrompt,
       );
@@ -1106,7 +1128,7 @@ $prompt
       _log(
         stage: stage,
         agentLabel: 'Agente 5 · Artista Keyframes',
-        modelUsed: model,
+        modelUsed: modelTag,
         message: e.toString(),
         contextSnapshot: conciseImagePrompt,
         isError: true,

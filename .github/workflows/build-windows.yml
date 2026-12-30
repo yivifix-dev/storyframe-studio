@@ -55,22 +55,22 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.8.0
-          name: StoryFrame Studio v1.8.0 (Windows x64)
+          tag_name: v1.9.0
+          name: StoryFrame Studio v1.9.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.8.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.9.0 — Escritorio Windows (x64)
 
-            Novedades en v1.8.0 (**Integración con Estilos de Gemini App (`@estilo`) + Referencia Visual de Estilo**):
-            - **Integración directa con tu Estilo personalizado de Gemini App (usando tu suscripción)**:
-              - Nuevo campo **`Tag de Estilo en Gemini App (@estilo)`** (ej. `@bloques_mate_soyvoly`) y **URL opcional** en la **Biblia del Proyecto**.
-              - Nuevo formato **`Gemini @Estilo`** en **Prompts IA** y en el **Editor de Escena**, generando un prompt limpio para **Nano Banana 3** que antepone automáticamente tu `@estilo`, combina el **Estado Base** del personaje con los **Modificadores Temporales** de la escena y fija la relación de aspecto.
-              - Nuevo botón de 1 clic **`Copiar y abrir Gemini`** que copia el prompt listo y abre `gemini.google.com` (o la URL directa de tu estilo) para pegar con `Ctrl+V`.
-            - **Imagen de Referencia de Estilo en la Biblia (para el Agente 5 vía API)**:
-              - Ahora puedes subir tu **Imagen de Referencia de Estilo** (ej. tu muestra de *Bloques Mate SoyVoly*) en la Biblia del Proyecto.
-              - El **Agente 5 (Artista Keyframes)** la adjunta automáticamente como referencia multimodal de texturas, acabado e iluminación junto al **Turnaround 360°** del personaje y el escenario (hasta 4 referencias simultáneas).
-              - Se agregó **`gemini-nano-banana-3`** a los modelos de imagen recomendados en la configuración de Gemini API.
-            - **Migración Supabase `007_gemini_style_and_reference.sql`** incluida si usas sincronización en la nube.
+            Novedades en v1.9.0 (**Centro Multi-API IA + Enrutamiento Individual por Agente + Gemini Paga / Nano Banana**):
+            - **Múltiples APIs de IA vinculadas simultáneamente** (todas guardadas **solo localmente en tu PC**):
+              - Vincula varias cuentas/claves de **Google Gemini** (por ejemplo, tu clave **Gratis** para ideas/guiones + tu clave **Paga con facturación** para **Nano Banana**).
+              - Soporte adicional para **OpenAI / OpenRouter / DeepSeek / Groq** (endpoints compatibles OpenAI) y **Anthropic Claude**.
+              - Botón rápido **`+ Gemini Paga (Nano Banana)`** que crea el perfil y lo asigna automáticamente al **Agente 5 (Artista Keyframes)**.
+            - **Enrutamiento individual por Agente (1–5)**:
+              - En **APIs IA → Rutas por Agente (1–5)** elige exactamente qué **perfil API** y qué **modelo** usa cada agente (*Ideador*, *Crítico*, *Guionista*, *Director Storyboard* y *Artista Keyframes*).
+              - Descubrimiento en vivo mejorado (`Probar y detectar modelos`) que ahora detecta modelos **`gemini`**, **`nano-banana`** e **`imagen`** disponibles en tu clave paga.
+              - Cada tarjeta de agente y el Monitor en Vivo muestran exactamente qué perfil API y modelo ejecutó cada paso.
+            - **Migración 100% automática**: tu API Key anterior se migra automáticamente al perfil *Gemini Principal* sin perder nada.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

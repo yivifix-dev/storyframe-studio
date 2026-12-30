@@ -609,8 +609,8 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                         ),
                         label: Text(
                           cfg.hasApiKey
-                              ? 'Gemini API Conectada'
-                              : 'Configurar Gemini API',
+                              ? 'APIs IA (${cfg.configuredProfiles.isNotEmpty ? cfg.configuredProfiles.length : 1} conectada${(cfg.configuredProfiles.length > 1) ? "s" : ""})'
+                              : 'Configurar APIs IA',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -636,7 +636,7 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       stage: AgentStageId.ideator,
                       number: '1',
                       title: 'Ideador',
-                      subtitle: cfg.fastModel,
+                      subtitle: cfg.stageRouteSummary(AgentStageId.ideator),
                       status: agents.statusOf(AgentStageId.ideator),
                     ),
                     _arrow(cs),
@@ -644,7 +644,7 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       stage: AgentStageId.critic,
                       number: '2',
                       title: 'Crítico',
-                      subtitle: cfg.fastModel,
+                      subtitle: cfg.stageRouteSummary(AgentStageId.critic),
                       status: agents.statusOf(AgentStageId.critic),
                     ),
                     _arrow(cs),
@@ -652,7 +652,8 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       stage: AgentStageId.screenwriter,
                       number: '3',
                       title: 'Guionista 5 Actos',
-                      subtitle: cfg.writerModel,
+                      subtitle:
+                          cfg.stageRouteSummary(AgentStageId.screenwriter),
                       status: agents.statusOf(AgentStageId.screenwriter),
                     ),
                     _arrow(cs),
@@ -660,7 +661,8 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       stage: AgentStageId.storyboardDirector,
                       number: '4',
                       title: 'Dir. Storyboard',
-                      subtitle: cfg.writerModel,
+                      subtitle: cfg
+                          .stageRouteSummary(AgentStageId.storyboardDirector),
                       status: agents.statusOf(AgentStageId.storyboardDirector),
                     ),
                     _arrow(cs),
@@ -668,7 +670,8 @@ class _AgentsControlViewState extends State<AgentsControlView> {
                       stage: AgentStageId.keyframeArtist,
                       number: '5',
                       title: 'Artista Keyframes',
-                      subtitle: cfg.imageModel,
+                      subtitle:
+                          cfg.stageRouteSummary(AgentStageId.keyframeArtist),
                       status: agents.statusOf(AgentStageId.keyframeArtist),
                     ),
                   ],

@@ -14,6 +14,148 @@ enum AgentStepStatus {
   error,
 }
 
+enum AiProviderType {
+  gemini,
+  openAiCompatible,
+  anthropic,
+}
+
+extension AiProviderTypeX on AiProviderType {
+  String get displayName => switch (this) {
+        AiProviderType.gemini => 'Google Gemini (AI Studio)',
+        AiProviderType.openAiCompatible => 'OpenAI / OpenRouter / Compatible',
+        AiProviderType.anthropic => 'Anthropic Claude',
+      };
+
+  String get shortLabel => switch (this) {
+        AiProviderType.gemini => 'Gemini',
+        AiProviderType.openAiCompatible => 'OpenAI API',
+        AiProviderType.anthropic => 'Claude',
+      };
+
+  String get defaultBaseUrl => switch (this) {
+        AiProviderType.gemini =>
+          'https://generativelanguage.googleapis.com/v1beta',
+        AiProviderType.openAiCompatible => 'https://api.openai.com/v1',
+        AiProviderType.anthropic => 'https://api.anthropic.com/v1',
+      };
+
+  bool get supportsImageGeneration => switch (this) {
+        AiProviderType.gemini => true,
+        AiProviderType.openAiCompatible => true,
+        AiProviderType.anthropic => false,
+      };
+}
+
+class AiApiProfile {
+  final String id;
+  final String name;
+  final AiProviderType provider;
+  final String apiKey;
+  final String baseUrl;
+  final String notes;
+  final List<String> discoveredModels;
+
+  const AiApiProfile({
+    required this.id,
+    required this.name,
+    required this.provider,
+    this.apiKey = '',
+    this.baseUrl = '',
+    this.notes = '',
+    this.discoveredModels = const [],
+  });
+
+  bool get hasApiKey => apiKey.trim().length >= 8;
+
+  String get effectiveBaseUrl {
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isNotEmpty) return trimmed;
+    return provider.defaultBaseUrl;
+  }
+
+  AiApiProfile copyWith({
+    String? name,
+    AiProviderType? provider,
+    String? apiKey,
+    String? baseUrl,
+    String? notes,
+    List<String>? discoveredModels,
+  }) {
+    return AiApiProfile(
+      id: id,
+      name: name ?? this.name,
+      provider: provider ?? this.provider,
+      apiKey: apiKey ?? this.apiKey,
+      baseUrl: baseUrl ?? this.baseUrl,
+      notes: notes ?? this.notes,
+      discoveredModels: discoveredModels ?? this.discoveredModels,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'provider': provider.name,
+        'api_key': apiKey,
+        'base_url': baseUrl,
+        'notes': notes,
+        'discovered_models': discoveredModels,
+      };
+
+  factory AiApiProfile.fromMap(Map<String, dynamic> map) {
+    final provName = (map['provider'] ?? 'gemini').toString();
+    final prov = AiProviderType.values.firstWhere(
+      (p) => p.name == provName,
+      orElse: () => AiProviderType.gemini,
+    );
+    final rawDiscovered = map['discovered_models'];
+    return AiApiProfile(
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] ?? prov.displayName).toString(),
+      provider: prov,
+      apiKey: (map['api_key'] ?? '').toString(),
+      baseUrl: (map['base_url'] ?? '').toString(),
+      notes: (map['notes'] ?? '').toString(),
+      discoveredModels: rawDiscovered is List
+          ? rawDiscovered.map((e) => e.toString()).toList()
+          : const [],
+    );
+  }
+}
+
+class AgentModelAssignment {
+  final String profileId;
+  final String model;
+
+  const AgentModelAssignment({
+    required this.profileId,
+    required this.model,
+  });
+
+  AgentModelAssignment copyWith({
+    String? profileId,
+    String? model,
+  }) {
+    return AgentModelAssignment(
+      profileId: profileId ?? this.profileId,
+      model: model ?? this.model,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'profile_id': profileId,
+        'model': model,
+      };
+
+  factory AgentModelAssignment.fromMap(Map<String, dynamic> map) {
+    return AgentModelAssignment(
+      profileId: (map['profile_id'] ?? '').toString(),
+      model: (map['model'] ?? '').toString(),
+    );
+  }
+}
+
 class GeminiConfig {
   static const List<String> recommendedFastModels = [
     'gemini-3.5-flash-lite',
@@ -36,6 +178,23 @@ class GeminiConfig {
     'gemini-3-pro-image-preview',
   ];
 
+  static const List<String> recommendedOpenAiTextModels = [
+    'gpt-5-mini',
+    'gpt-4.1-mini',
+    'gpt-4.1',
+    'deepseek-chat',
+  ];
+
+  static const List<String> recommendedOpenAiImageModels = [
+    'gpt-image-1',
+    'dall-e-3',
+  ];
+
+  static const List<String> recommendedAnthropicModels = [
+    'claude-sonnet-4-5',
+    'claude-haiku-4-5',
+  ];
+
   final String apiKey;
   final String fastModel;
   final String writerModel;
@@ -43,18 +202,104 @@ class GeminiConfig {
   final bool pauseBetweenSteps;
   final int tokenBudgetLimit;
   final List<String> discoveredModels;
+  final List<AiApiProfile> profiles;
+  final Map<AgentStageId, AgentModelAssignment> stageAssignments;
 
   const GeminiConfig({
     this.apiKey = '',
     this.fastModel = 'gemini-3.5-flash-lite',
     this.writerModel = 'gemini-3.8-flash',
-    this.imageModel = 'gemini-3.1-flash-lite-image',
+    this.imageModel = 'gemini-nano-banana-3',
     this.pauseBetweenSteps = true,
     this.tokenBudgetLimit = 100000,
     this.discoveredModels = const [],
+    this.profiles = const [],
+    this.stageAssignments = const {},
   });
 
-  bool get hasApiKey => apiKey.trim().length >= 16;
+  List<AiApiProfile> get configuredProfiles =>
+      profiles.where((p) => p.hasApiKey).toList();
+
+  bool get hasApiKey =>
+      configuredProfiles.isNotEmpty || apiKey.trim().length >= 16;
+
+  AiApiProfile? findProfile(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final p in profiles) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  String defaultModelForStage(
+    AgentStageId stage, {
+    AiProviderType provider = AiProviderType.gemini,
+  }) {
+    if (provider == AiProviderType.openAiCompatible) {
+      return stage == AgentStageId.keyframeArtist
+          ? recommendedOpenAiImageModels.first
+          : recommendedOpenAiTextModels.first;
+    }
+    if (provider == AiProviderType.anthropic) {
+      return recommendedAnthropicModels.first;
+    }
+    return switch (stage) {
+      AgentStageId.ideator || AgentStageId.critic => fastModel,
+      AgentStageId.screenwriter ||
+      AgentStageId.storyboardDirector =>
+        writerModel,
+      AgentStageId.keyframeArtist => imageModel,
+    };
+  }
+
+  /// Resolves the exact API Profile and Model assigned to [stage],
+  /// seamlessly falling back to the legacy single Gemini API key if needed.
+  ({AiApiProfile? profile, String model}) resolveStage(AgentStageId stage) {
+    final assigned = stageAssignments[stage];
+    AiApiProfile? profile = findProfile(assigned?.profileId);
+
+    if (profile == null || !profile.hasApiKey) {
+      // Fallback: for image stage prefer a provider that supports images
+      if (stage == AgentStageId.keyframeArtist) {
+        profile = configuredProfiles
+                .where((p) => p.provider.supportsImageGeneration)
+                .firstOrNull ??
+            configuredProfiles.firstOrNull;
+      } else {
+        profile = configuredProfiles.firstOrNull;
+      }
+    }
+
+    if (profile == null && apiKey.trim().length >= 16) {
+      profile = AiApiProfile(
+        id: 'gemini_legacy',
+        name: 'Gemini Principal',
+        provider: AiProviderType.gemini,
+        apiKey: apiKey.trim(),
+        discoveredModels: discoveredModels,
+      );
+    }
+
+    final resolvedModel = (assigned != null && assigned.model.trim().isNotEmpty)
+        ? assigned.model.trim()
+        : defaultModelForStage(
+            stage,
+            provider: profile?.provider ?? AiProviderType.gemini,
+          );
+
+    return (profile: profile, model: resolvedModel);
+  }
+
+  bool isStageConfigured(AgentStageId stage) {
+    final r = resolveStage(stage);
+    return r.profile != null && r.profile!.hasApiKey;
+  }
+
+  String stageRouteSummary(AgentStageId stage) {
+    final r = resolveStage(stage);
+    if (r.profile == null) return r.model;
+    return '${r.profile!.name} · ${r.model}';
+  }
 
   GeminiConfig copyWith({
     String? apiKey,
@@ -64,6 +309,8 @@ class GeminiConfig {
     bool? pauseBetweenSteps,
     int? tokenBudgetLimit,
     List<String>? discoveredModels,
+    List<AiApiProfile>? profiles,
+    Map<AgentStageId, AgentModelAssignment>? stageAssignments,
   }) {
     return GeminiConfig(
       apiKey: apiKey ?? this.apiKey,
@@ -73,6 +320,8 @@ class GeminiConfig {
       pauseBetweenSteps: pauseBetweenSteps ?? this.pauseBetweenSteps,
       tokenBudgetLimit: tokenBudgetLimit ?? this.tokenBudgetLimit,
       discoveredModels: discoveredModels ?? this.discoveredModels,
+      profiles: profiles ?? this.profiles,
+      stageAssignments: stageAssignments ?? this.stageAssignments,
     );
   }
 }

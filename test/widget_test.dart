@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe_studio/main.dart';
+import 'package:storyframe_studio/models/agent_models.dart';
 import 'package:storyframe_studio/models/storyboard_models.dart';
 import 'package:storyframe_studio/services/ai_prompt_assistant.dart';
 import 'package:storyframe_studio/services/gemini_service.dart';
@@ -208,6 +209,13 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_open_gemini_config')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('input_gemini_api_key')), findsOneWidget);
+    expect(find.byKey(const Key('btn_add_gemini_paid_nano')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_add_gemini_paid_nano')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tab_ai_agent_routes')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab_ai_agent_routes')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dropdown_route_profile_keyframeArtist')), findsOneWidget);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
@@ -388,5 +396,108 @@ void main() {
     expect(ctrl2.activeProject.normalizedGeminiStyleHandle, equals('@bloques_mate_soyvoly'));
     expect(ctrl2.activeProject.styleReferenceImageUrl, equals('https://example.com/style_ref.png'));
     ctrl2.dispose();
+  });
+
+  test('Multi-API profiles auto-migrate legacy Gemini key and persist per-agent routing', () async {
+    // 1. Legacy single Gemini key auto-migration
+    SharedPreferences.setMockInitialValues({
+      'storyframe_gemini_api_key': 'AIzaSyLegacyTestKey1234567890',
+    });
+    final legacyService = GeminiService();
+    final migrated = await legacyService.loadConfig();
+    expect(migrated.profiles.length, equals(1));
+    expect(migrated.profiles.first.id, equals('gemini_primary'));
+    expect(migrated.profiles.first.apiKey, equals('AIzaSyLegacyTestKey1234567890'));
+    for (final stage in AgentStageId.values) {
+      final resolved = migrated.resolveStage(stage);
+      expect(resolved.profile?.id, equals('gemini_primary'));
+      expect(resolved.profile?.apiKey, equals('AIzaSyLegacyTestKey1234567890'));
+    }
+
+    // 2. Save 3 distinct API profiles + per-agent routing
+    const freeProfile = AiApiProfile(
+      id: 'prof_gemini_free',
+      name: 'Gemini Gratis',
+      provider: AiProviderType.gemini,
+      apiKey: 'AIzaSyFreeKey0000000000000001',
+      discoveredModels: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    );
+    const paidNanoProfile = AiApiProfile(
+      id: 'prof_gemini_paid_nano',
+      name: 'Gemini Paga (Nano Banana)',
+      provider: AiProviderType.gemini,
+      apiKey: 'AIzaSyPaidKey9999999999999999',
+      discoveredModels: ['gemini-nano-banana-3', 'gemini-3.1-flash-lite-image'],
+    );
+    const openRouterProfile = AiApiProfile(
+      id: 'prof_openrouter',
+      name: 'OpenRouter',
+      provider: AiProviderType.openAiCompatible,
+      apiKey: 'sk-or-v1-testkey1234567890',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      discoveredModels: ['openai/gpt-5-mini', 'anthropic/claude-sonnet-4-5'],
+    );
+
+    final multiConfig = GeminiConfig(
+      apiKey: freeProfile.apiKey,
+      profiles: const [freeProfile, paidNanoProfile, openRouterProfile],
+      stageAssignments: const {
+        AgentStageId.ideator: AgentModelAssignment(
+          profileId: 'prof_gemini_free',
+          model: 'gemini-3.5-flash-lite',
+        ),
+        AgentStageId.critic: AgentModelAssignment(
+          profileId: 'prof_gemini_free',
+          model: 'gemini-3.5-flash-lite',
+        ),
+        AgentStageId.screenwriter: AgentModelAssignment(
+          profileId: 'prof_openrouter',
+          model: 'anthropic/claude-sonnet-4-5',
+        ),
+        AgentStageId.storyboardDirector: AgentModelAssignment(
+          profileId: 'prof_openrouter',
+          model: 'openai/gpt-5-mini',
+        ),
+        AgentStageId.keyframeArtist: AgentModelAssignment(
+          profileId: 'prof_gemini_paid_nano',
+          model: 'gemini-nano-banana-3',
+        ),
+      },
+      pauseBetweenSteps: true,
+      tokenBudgetLimit: 150000,
+    );
+
+    await legacyService.saveConfig(multiConfig);
+
+    // 3. Reload from SharedPreferences in a fresh GeminiService instance
+    final reloadedService = GeminiService();
+    final reloaded = await reloadedService.loadConfig();
+
+    expect(reloaded.profiles.length, equals(3));
+    expect(reloaded.configuredProfiles.length, equals(3));
+    expect(reloaded.tokenBudgetLimit, equals(150000));
+
+    final r1 = reloaded.resolveStage(AgentStageId.ideator);
+    expect(r1.profile?.id, equals('prof_gemini_free'));
+    expect(r1.model, equals('gemini-3.5-flash-lite'));
+
+    final r3 = reloaded.resolveStage(AgentStageId.screenwriter);
+    expect(r3.profile?.id, equals('prof_openrouter'));
+    expect(r3.profile?.provider, equals(AiProviderType.openAiCompatible));
+    expect(r3.profile?.effectiveBaseUrl, equals('https://openrouter.ai/api/v1'));
+    expect(r3.model, equals('anthropic/claude-sonnet-4-5'));
+
+    final r4 = reloaded.resolveStage(AgentStageId.storyboardDirector);
+    expect(r4.profile?.id, equals('prof_openrouter'));
+    expect(r4.model, equals('openai/gpt-5-mini'));
+
+    final r5 = reloaded.resolveStage(AgentStageId.keyframeArtist);
+    expect(r5.profile?.id, equals('prof_gemini_paid_nano'));
+    expect(r5.profile?.apiKey, equals('AIzaSyPaidKey9999999999999999'));
+    expect(r5.model, equals('gemini-nano-banana-3'));
+    expect(
+      reloaded.stageRouteSummary(AgentStageId.keyframeArtist),
+      equals('Gemini Paga (Nano Banana) · gemini-nano-banana-3'),
+    );
   });
 }
