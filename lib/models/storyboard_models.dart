@@ -137,6 +137,27 @@ class StoryConstants {
     '#0891B2',
     '#BE185D',
   ];
+
+  static const List<String> aiComplexities = [
+    'Montaje rápido',
+    'Normal',
+    'Hero Shot IA',
+  ];
+
+  static const List<String> actPaletteHexes = [
+    '#2563EB', // Acto I - Azul
+    '#0891B2', // Acto II - Cian
+    '#D97706', // Acto III - Ámbar
+    '#DC2626', // Acto IV - Rojo tensión
+    '#7C3AED', // Acto V - Violeta clímax
+    '#059669', // Extra
+  ];
+
+  static String romanNumeral(int n) {
+    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+    if (n >= 1 && n <= romans.length) return romans[n - 1];
+    return '$n';
+  }
 }
 
 class StoryCharacter {
@@ -433,6 +454,8 @@ class StoryScene {
   final String transition;
   final double durationSec;
   final String status;
+  final String? actId;
+  final String? beatId;
   final List<String> characterIds;
   final List<String> propIds;
   final List<SceneAudioTrack> audioTracks;
@@ -464,6 +487,8 @@ class StoryScene {
     this.transition = 'Corte directo',
     this.durationSec = 5.0,
     this.status = '1. Guión',
+    this.actId,
+    this.beatId,
     this.characterIds = const [],
     this.propIds = const [],
     this.audioTracks = const [],
@@ -497,6 +522,10 @@ class StoryScene {
     String? transition,
     double? durationSec,
     String? status,
+    String? actId,
+    bool clearAct = false,
+    String? beatId,
+    bool clearBeat = false,
     List<String>? characterIds,
     List<String>? propIds,
     List<SceneAudioTrack>? audioTracks,
@@ -529,6 +558,8 @@ class StoryScene {
       transition: transition ?? this.transition,
       durationSec: durationSec ?? this.durationSec,
       status: status ?? this.status,
+      actId: clearAct ? null : (actId ?? this.actId),
+      beatId: clearBeat ? null : (beatId ?? this.beatId),
       characterIds: characterIds ?? this.characterIds,
       propIds: propIds ?? this.propIds,
       audioTracks: audioTracks ?? this.audioTracks,
@@ -562,6 +593,8 @@ class StoryScene {
         'transition': transition,
         'duration_sec': durationSec,
         'status': status,
+        'act_id': actId,
+        'beat_id': beatId,
         'character_ids': characterIds,
         'prop_ids': propIds,
       };
@@ -624,10 +657,428 @@ class StoryScene {
       transition: (map['transition'] ?? 'Corte directo') as String,
       durationSec: (map['duration_sec'] as num?)?.toDouble() ?? 5.0,
       status: (map['status'] ?? '1. Guión') as String,
+      actId: map['act_id'] as String?,
+      beatId: map['beat_id'] as String?,
       characterIds: parseStringList(map['character_ids']),
       propIds: parseStringList(map['prop_ids']),
       audioTracks: parsedTracks,
     );
+  }
+}
+
+class StoryBeat {
+  final String id;
+  final String actId;
+  final String episodeId;
+  final String projectId;
+  final int position;
+  final String title;
+  final String actionSummary; // Escaleta / Beat Sheet
+  final String narrativeProse; // Guión literario / Tratamiento
+  final String dialogueText; // Diálogos / Voz en off
+  final String sfxNotes; // Sonido / Música / SFX
+  final String twistOrEmotion; // Giro o emoción clave del beat
+  final double estimatedDurationSec;
+  final String aiComplexity; // Montaje rápido | Normal | Hero Shot IA
+  final String? locationId;
+  final List<String> characterIds;
+  final List<String> propIds;
+
+  const StoryBeat({
+    required this.id,
+    required this.actId,
+    required this.episodeId,
+    required this.projectId,
+    required this.position,
+    this.title = '',
+    this.actionSummary = '',
+    this.narrativeProse = '',
+    this.dialogueText = '',
+    this.sfxNotes = '',
+    this.twistOrEmotion = '',
+    this.estimatedDurationSec = 8.0,
+    this.aiComplexity = 'Normal',
+    this.locationId,
+    this.characterIds = const [],
+    this.propIds = const [],
+  });
+
+  StoryBeat copyWith({
+    String? actId,
+    int? position,
+    String? title,
+    String? actionSummary,
+    String? narrativeProse,
+    String? dialogueText,
+    String? sfxNotes,
+    String? twistOrEmotion,
+    double? estimatedDurationSec,
+    String? aiComplexity,
+    String? locationId,
+    bool clearLocation = false,
+    List<String>? characterIds,
+    List<String>? propIds,
+  }) {
+    return StoryBeat(
+      id: id,
+      actId: actId ?? this.actId,
+      episodeId: episodeId,
+      projectId: projectId,
+      position: position ?? this.position,
+      title: title ?? this.title,
+      actionSummary: actionSummary ?? this.actionSummary,
+      narrativeProse: narrativeProse ?? this.narrativeProse,
+      dialogueText: dialogueText ?? this.dialogueText,
+      sfxNotes: sfxNotes ?? this.sfxNotes,
+      twistOrEmotion: twistOrEmotion ?? this.twistOrEmotion,
+      estimatedDurationSec: estimatedDurationSec ?? this.estimatedDurationSec,
+      aiComplexity: aiComplexity ?? this.aiComplexity,
+      locationId: clearLocation ? null : (locationId ?? this.locationId),
+      characterIds: characterIds ?? this.characterIds,
+      propIds: propIds ?? this.propIds,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'act_id': actId,
+        'episode_id': episodeId,
+        'project_id': projectId,
+        'position': position,
+        'title': title,
+        'action_summary': actionSummary,
+        'narrative_prose': narrativeProse,
+        'dialogue_text': dialogueText,
+        'sfx_notes': sfxNotes,
+        'twist_or_emotion': twistOrEmotion,
+        'estimated_duration_sec': estimatedDurationSec,
+        'ai_complexity': aiComplexity,
+        'location_id': locationId,
+        'character_ids': characterIds,
+        'prop_ids': propIds,
+      };
+
+  factory StoryBeat.fromMap(Map<String, dynamic> map) {
+    List<String> parseStrings(dynamic raw) {
+      if (raw is List) return raw.map((e) => e.toString()).toList();
+      return [];
+    }
+
+    return StoryBeat(
+      id: (map['id'] ?? '') as String,
+      actId: (map['act_id'] ?? '') as String,
+      episodeId: (map['episode_id'] ?? '') as String,
+      projectId: (map['project_id'] ?? '') as String,
+      position: (map['position'] as num?)?.toInt() ?? 0,
+      title: (map['title'] ?? '') as String,
+      actionSummary: (map['action_summary'] ?? '') as String,
+      narrativeProse: (map['narrative_prose'] ?? '') as String,
+      dialogueText: (map['dialogue_text'] ?? '') as String,
+      sfxNotes: (map['sfx_notes'] ?? '') as String,
+      twistOrEmotion: (map['twist_or_emotion'] ?? '') as String,
+      estimatedDurationSec:
+          (map['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0,
+      aiComplexity: (map['ai_complexity'] ?? 'Normal') as String,
+      locationId: map['location_id'] as String?,
+      characterIds: parseStrings(map['character_ids']),
+      propIds: parseStrings(map['prop_ids']),
+    );
+  }
+}
+
+class StoryAct {
+  final String id;
+  final String episodeId;
+  final String projectId;
+  final int actNumber;
+  final String title;
+  final String dramaticFunction;
+  final String objective;
+  final String cliffhangerHook; // Giro o gancho de cierre del acto
+  final double targetDurationSec;
+  final String aiComplexity; // Montaje rápido | Normal | Hero Shot IA
+  final String colorHex;
+  final List<StoryBeat> beats;
+
+  const StoryAct({
+    required this.id,
+    required this.episodeId,
+    required this.projectId,
+    required this.actNumber,
+    required this.title,
+    this.dramaticFunction = '',
+    this.objective = '',
+    this.cliffhangerHook = '',
+    this.targetDurationSec = 24.0,
+    this.aiComplexity = 'Normal',
+    this.colorHex = '#2563EB',
+    this.beats = const [],
+  });
+
+  double get actualDurationSec =>
+      beats.fold<double>(0, (sum, b) => sum + b.estimatedDurationSec);
+
+  String get shortLabel => 'Acto ${StoryConstants.romanNumeral(actNumber)}';
+
+  StoryAct copyWith({
+    int? actNumber,
+    String? title,
+    String? dramaticFunction,
+    String? objective,
+    String? cliffhangerHook,
+    double? targetDurationSec,
+    String? aiComplexity,
+    String? colorHex,
+    List<StoryBeat>? beats,
+  }) {
+    return StoryAct(
+      id: id,
+      episodeId: episodeId,
+      projectId: projectId,
+      actNumber: actNumber ?? this.actNumber,
+      title: title ?? this.title,
+      dramaticFunction: dramaticFunction ?? this.dramaticFunction,
+      objective: objective ?? this.objective,
+      cliffhangerHook: cliffhangerHook ?? this.cliffhangerHook,
+      targetDurationSec: targetDurationSec ?? this.targetDurationSec,
+      aiComplexity: aiComplexity ?? this.aiComplexity,
+      colorHex: colorHex ?? this.colorHex,
+      beats: beats ?? this.beats,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'episode_id': episodeId,
+        'project_id': projectId,
+        'act_number': actNumber,
+        'title': title,
+        'dramatic_function': dramaticFunction,
+        'objective': objective,
+        'cliffhanger_hook': cliffhangerHook,
+        'target_duration_sec': targetDurationSec,
+        'ai_complexity': aiComplexity,
+        'color_hex': colorHex,
+        'beats': beats.map((b) => b.toMap()).toList(),
+      };
+
+  factory StoryAct.fromMap(Map<String, dynamic> map) {
+    final rawBeats = map['beats'];
+    final parsedBeats = rawBeats is List
+        ? rawBeats
+            .whereType<Map<String, dynamic>>()
+            .map(StoryBeat.fromMap)
+            .toList()
+        : <StoryBeat>[];
+    parsedBeats.sort((a, b) => a.position.compareTo(b.position));
+    final numVal = (map['act_number'] as num?)?.toInt() ?? 1;
+    return StoryAct(
+      id: (map['id'] ?? '') as String,
+      episodeId: (map['episode_id'] ?? '') as String,
+      projectId: (map['project_id'] ?? '') as String,
+      actNumber: numVal,
+      title: (map['title'] ?? 'Acto ${StoryConstants.romanNumeral(numVal)}')
+          as String,
+      dramaticFunction: (map['dramatic_function'] ?? '') as String,
+      objective: (map['objective'] ?? '') as String,
+      cliffhangerHook: (map['cliffhanger_hook'] ?? '') as String,
+      targetDurationSec:
+          (map['target_duration_sec'] as num?)?.toDouble() ?? 24.0,
+      aiComplexity: (map['ai_complexity'] ?? 'Normal') as String,
+      colorHex: (map['color_hex'] ??
+              StoryConstants.actPaletteHexes[
+                  (numVal - 1) % StoryConstants.actPaletteHexes.length])
+          as String,
+      beats: parsedBeats,
+    );
+  }
+
+  /// Builds the user's preferred 5-Act episodic TV structure (or 4-Act / 3-Act).
+  static List<StoryAct> buildTemplate({
+    required String episodeId,
+    required String projectId,
+    required String Function() nextId,
+    int actCount = 5,
+    double totalDurationSec = 120.0,
+  }) {
+    final perAct = (totalDurationSec / actCount).clamp(10.0, 300.0);
+    if (actCount == 3) {
+      return [
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 1,
+          title: 'Acto I · Planteamiento',
+          dramaticFunction: 'Presenta el mundo, la regla y el detonante',
+          objective: 'Establecer conflicto principal y objetivo inmediato.',
+          cliffhangerHook: 'El protagonista acepta el reto o cruza el umbral.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Normal',
+          colorHex: StoryConstants.actPaletteHexes[0],
+        ),
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 2,
+          title: 'Acto II · Confrontación y Escalada',
+          dramaticFunction: 'Pruebas, obstáculos crecientes y punto bajo',
+          objective: 'Complicar los problemas y subir la tensión.',
+          cliffhangerHook: 'Giro que obliga a una decisión desesperada.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Montaje rápido',
+          colorHex: StoryConstants.actPaletteHexes[2],
+        ),
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 3,
+          title: 'Acto III · Clímax y Cierre',
+          dramaticFunction: 'Clímax del episodio y gancho final',
+          objective: 'Resolver la trama y abrir puerta al siguiente capítulo.',
+          cliffhangerHook: 'Puerta abierta / gancho para el próximo episodio.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Hero Shot IA',
+          colorHex: StoryConstants.actPaletteHexes[4],
+        ),
+      ];
+    }
+    if (actCount == 4) {
+      return [
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 1,
+          title: 'Acto I · Regla y Presentación',
+          dramaticFunction: 'Presenta el conflicto principal y las subtramas',
+          objective: 'Enganchar rápido y plantar las reglas del episodio.',
+          cliffhangerHook: 'Primer desvío inesperado que activa la acción.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Normal',
+          colorHex: StoryConstants.actPaletteHexes[0],
+        ),
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 2,
+          title: 'Acto II · Presión y Complicación',
+          dramaticFunction: 'Pruebas, obstáculos y escalada del conflicto',
+          objective: 'Complicar la situación de los personajes.',
+          cliffhangerHook: 'Giro o cliffhanger menor que eleva la tensión.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Montaje rápido',
+          colorHex: StoryConstants.actPaletteHexes[1],
+        ),
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 3,
+          title: 'Acto III · Colapso y Revelación',
+          dramaticFunction: 'Crisis máxima y descubrimiento clave',
+          objective: 'Forzar la caída y revelar la verdad o habilidad clave.',
+          cliffhangerHook: 'Punto de no retorno hacia el clímax.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Hero Shot IA',
+          colorHex: StoryConstants.actPaletteHexes[3],
+        ),
+        StoryAct(
+          id: nextId(),
+          episodeId: episodeId,
+          projectId: projectId,
+          actNumber: 4,
+          title: 'Acto IV · Clímax y Puerta Abierta',
+          dramaticFunction: 'Resolución semanal y gancho al siguiente capítulo',
+          objective: 'Cerrar con impacto emocional/cómico y dejar gancho.',
+          cliffhangerHook: 'Puerta abierta para el siguiente episodio.',
+          targetDurationSec: perAct,
+          aiComplexity: 'Hero Shot IA',
+          colorHex: StoryConstants.actPaletteHexes[4],
+        ),
+      ];
+    }
+
+    // Default: 5-Act Episodic TV Structure
+    return [
+      StoryAct(
+        id: nextId(),
+        episodeId: episodeId,
+        projectId: projectId,
+        actNumber: 1,
+        title: 'Acto I · Conflicto y Subtramas',
+        dramaticFunction:
+            'Presenta el conflicto principal del episodio y pone en marcha las subtramas.',
+        objective: 'Enganchar en los primeros segundos y plantear el reto.',
+        cliffhangerHook: 'Detonante que obliga a actuar sin marcha atrás.',
+        targetDurationSec: perAct,
+        aiComplexity: 'Normal',
+        colorHex: StoryConstants.actPaletteHexes[0],
+      ),
+      StoryAct(
+        id: nextId(),
+        episodeId: episodeId,
+        projectId: projectId,
+        actNumber: 2,
+        title: 'Acto II · Desarrollo y Primer Obstáculo',
+        dramaticFunction:
+            'Desarrolla la investigación/pruebas y empieza a complicar a los personajes.',
+        objective: 'Mostrar los primeros intentos y sus consecuencias.',
+        cliffhangerHook:
+            'Giro o cliffhanger menor que complica el plan inicial.',
+        targetDurationSec: perAct,
+        aiComplexity: 'Montaje rápido',
+        colorHex: StoryConstants.actPaletteHexes[1],
+      ),
+      StoryAct(
+        id: nextId(),
+        episodeId: episodeId,
+        projectId: projectId,
+        actNumber: 3,
+        title: 'Acto III · Escalada y Punto Medio',
+        dramaticFunction:
+            'Complica los problemas de los personajes, cruza subtramas y eleva la tensión.',
+        objective: 'Cambiar las reglas del juego a mitad del episodio.',
+        cliffhangerHook:
+            'Segundo giro o cliffhanger menor que obliga a seguir viendo.',
+        targetDurationSec: perAct,
+        aiComplexity: 'Normal',
+        colorHex: StoryConstants.actPaletteHexes[2],
+      ),
+      StoryAct(
+        id: nextId(),
+        episodeId: episodeId,
+        projectId: projectId,
+        actNumber: 4,
+        title: 'Acto IV · Crisis y Tensión Máxima',
+        dramaticFunction:
+            'Lleva el conflicto al límite antes del clímax; todo parece fallar.',
+        objective: 'Forzar el punto más alto de tensión o riesgo.',
+        cliffhangerHook:
+            'Gran giro / cliffhanger que lanza directo al clímax final.',
+        targetDurationSec: perAct,
+        aiComplexity: 'Hero Shot IA',
+        colorHex: StoryConstants.actPaletteHexes[3],
+      ),
+      StoryAct(
+        id: nextId(),
+        episodeId: episodeId,
+        projectId: projectId,
+        actNumber: 5,
+        title: 'Acto V · Clímax, Resolución y Puerta Abierta',
+        dramaticFunction:
+            'Contiene el clímax del episodio, resuelve la trama semanal y deja gancho al siguiente capítulo.',
+        objective: 'Entregar el clímax memorable y sembrar el próximo episodio.',
+        cliffhangerHook:
+            'Puerta abierta / revelación final para el siguiente capítulo.',
+        targetDurationSec: perAct,
+        aiComplexity: 'Hero Shot IA',
+        colorHex: StoryConstants.actPaletteHexes[4],
+      ),
+    ];
   }
 }
 
@@ -637,7 +1088,10 @@ class StoryEpisode {
   final int episodeNumber;
   final String title;
   final String synopsis;
+  final String episodeIdeaNotes;
+  final String continuitySummary; // Compact rolling memory (~150 words) for AI agents
   final int gridColumns;
+  final List<StoryAct> acts;
   final List<StoryScene> scenes;
 
   const StoryEpisode({
@@ -646,21 +1100,54 @@ class StoryEpisode {
     required this.episodeNumber,
     required this.title,
     this.synopsis = '',
+    this.episodeIdeaNotes = '',
+    this.continuitySummary = '',
     this.gridColumns = 3,
+    this.acts = const [],
     this.scenes = const [],
   });
 
   double get totalDurationSec =>
       scenes.fold<double>(0, (sum, s) => sum + s.durationSec);
 
+  double get totalTargetActsDurationSec =>
+      acts.fold<double>(0, (sum, a) => sum + a.targetDurationSec);
+
+  double get totalActualBeatsDurationSec =>
+      acts.fold<double>(0, (sum, a) => sum + a.actualDurationSec);
+
+  int get totalBeatsCount =>
+      acts.fold<int>(0, (sum, a) => sum + a.beats.length);
+
   int get totalAudioCount =>
       scenes.fold<int>(0, (sum, s) => sum + s.audioTracks.length);
+
+  StoryAct? findAct(String? actId) {
+    if (actId == null) return null;
+    for (final a in acts) {
+      if (a.id == actId) return a;
+    }
+    return null;
+  }
+
+  StoryBeat? findBeat(String? beatId) {
+    if (beatId == null) return null;
+    for (final a in acts) {
+      for (final b in a.beats) {
+        if (b.id == beatId) return b;
+      }
+    }
+    return null;
+  }
 
   StoryEpisode copyWith({
     int? episodeNumber,
     String? title,
     String? synopsis,
+    String? episodeIdeaNotes,
+    String? continuitySummary,
     int? gridColumns,
+    List<StoryAct>? acts,
     List<StoryScene>? scenes,
   }) {
     return StoryEpisode(
@@ -669,7 +1156,10 @@ class StoryEpisode {
       episodeNumber: episodeNumber ?? this.episodeNumber,
       title: title ?? this.title,
       synopsis: synopsis ?? this.synopsis,
+      episodeIdeaNotes: episodeIdeaNotes ?? this.episodeIdeaNotes,
+      continuitySummary: continuitySummary ?? this.continuitySummary,
       gridColumns: gridColumns ?? this.gridColumns,
+      acts: acts ?? this.acts,
       scenes: scenes ?? this.scenes,
     );
   }
@@ -680,7 +1170,10 @@ class StoryEpisode {
         'episode_number': episodeNumber,
         'title': title,
         'synopsis': synopsis,
+        'episode_idea_notes': episodeIdeaNotes,
+        'continuity_summary': continuitySummary,
         'grid_columns': gridColumns,
+        'acts_json': acts.map((a) => a.toMap()).toList(),
       };
 
   Map<String, dynamic> toLocalMap() => {
@@ -702,13 +1195,32 @@ class StoryEpisode {
             : <StoryScene>[]);
     parsedScenes.sort((a, b) => a.position.compareTo(b.position));
 
+    dynamic rawActs = map['acts_json'] ?? map['acts'];
+    if (rawActs is String && rawActs.isNotEmpty) {
+      try {
+        rawActs = jsonDecode(rawActs);
+      } catch (_) {
+        rawActs = null;
+      }
+    }
+    final parsedActs = rawActs is List
+        ? rawActs
+            .whereType<Map<String, dynamic>>()
+            .map(StoryAct.fromMap)
+            .toList()
+        : <StoryAct>[];
+    parsedActs.sort((a, b) => a.actNumber.compareTo(b.actNumber));
+
     return StoryEpisode(
       id: map['id'] as String,
       projectId: map['project_id'] as String,
       episodeNumber: (map['episode_number'] as num?)?.toInt() ?? 1,
       title: (map['title'] ?? 'Episodio') as String,
       synopsis: (map['synopsis'] ?? '') as String,
+      episodeIdeaNotes: (map['episode_idea_notes'] ?? '') as String,
+      continuitySummary: (map['continuity_summary'] ?? '') as String,
       gridColumns: (map['grid_columns'] as num?)?.toInt() ?? 3,
+      acts: parsedActs,
       scenes: parsedScenes,
     );
   }
@@ -722,6 +1234,9 @@ class StoryboardProject {
   final String colorPalette;
   final String globalConsistencyRules;
   final String directorNotes;
+  final String narrativeStyleGuide; // Estilo narrativo episódico compartido
+  final double targetEpisodeDurationSec;
+  final int defaultActCount; // 5 actos por defecto
   final String defaultAspectRatio;
   final List<StoryCharacter> characters;
   final List<StoryLocation> locations;
@@ -736,6 +1251,10 @@ class StoryboardProject {
     this.colorPalette = '',
     this.globalConsistencyRules = '',
     this.directorNotes = '',
+    this.narrativeStyleGuide =
+        'Estructura episódica en 5 Actos: Acto I plantea conflicto y subtramas; Actos II, III y IV complican el problema con un giro/cliffhanger menor al final de cada acto; Acto V resuelve el clímax semanal y deja puerta abierta al siguiente episodio.',
+    this.targetEpisodeDurationSec = 120.0,
+    this.defaultActCount = 5,
     this.defaultAspectRatio = '16:9',
     this.characters = const [],
     this.locations = const [],
@@ -777,6 +1296,9 @@ class StoryboardProject {
     String? colorPalette,
     String? globalConsistencyRules,
     String? directorNotes,
+    String? narrativeStyleGuide,
+    double? targetEpisodeDurationSec,
+    int? defaultActCount,
     String? defaultAspectRatio,
     List<StoryCharacter>? characters,
     List<StoryLocation>? locations,
@@ -792,6 +1314,10 @@ class StoryboardProject {
       globalConsistencyRules:
           globalConsistencyRules ?? this.globalConsistencyRules,
       directorNotes: directorNotes ?? this.directorNotes,
+      narrativeStyleGuide: narrativeStyleGuide ?? this.narrativeStyleGuide,
+      targetEpisodeDurationSec:
+          targetEpisodeDurationSec ?? this.targetEpisodeDurationSec,
+      defaultActCount: defaultActCount ?? this.defaultActCount,
       defaultAspectRatio: defaultAspectRatio ?? this.defaultAspectRatio,
       characters: characters ?? this.characters,
       locations: locations ?? this.locations,
@@ -808,6 +1334,9 @@ class StoryboardProject {
         'color_palette': colorPalette,
         'global_consistency_rules': globalConsistencyRules,
         'director_notes': directorNotes,
+        'narrative_style_guide': narrativeStyleGuide,
+        'target_episode_duration_sec': targetEpisodeDurationSec,
+        'default_act_count': defaultActCount,
         'default_aspect_ratio': defaultAspectRatio,
       };
 
@@ -850,6 +1379,12 @@ class StoryboardProject {
       colorPalette: (map['color_palette'] ?? '') as String,
       globalConsistencyRules: (map['global_consistency_rules'] ?? '') as String,
       directorNotes: (map['director_notes'] ?? '') as String,
+      narrativeStyleGuide: (map['narrative_style_guide'] ??
+              'Estructura episódica en 5 Actos: Acto I plantea conflicto y subtramas; Actos II, III y IV complican el problema con un giro/cliffhanger menor al final de cada acto; Acto V resuelve el clímax semanal y deja puerta abierta al siguiente episodio.')
+          as String,
+      targetEpisodeDurationSec:
+          (map['target_episode_duration_sec'] as num?)?.toDouble() ?? 120.0,
+      defaultActCount: (map['default_act_count'] as num?)?.toInt() ?? 5,
       defaultAspectRatio: (map['default_aspect_ratio'] ?? '16:9') as String,
       characters: chars,
       locations: locs,

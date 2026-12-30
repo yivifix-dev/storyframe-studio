@@ -137,5 +137,50 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('btn_pick_turnaround_sheet')), findsOneWidget);
+
+    // Close Nuevo Personaje dialog
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+
+    // Switch to Guión (5 Actos) separate tab and create 5-Act episodic structure
+    final scriptTab = find.text('Guión (5 Actos)');
+    await tester.ensureVisible(scriptTab);
+    await tester.pumpAndSettle();
+    await tester.tap(scriptTab);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('btn_apply_5_acts')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_apply_5_acts')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Acto I'), findsOneWidget);
+    expect(find.text('Acto V'), findsOneWidget);
+
+    // Switch to Guión Literario and toggle Modo Lectura
+    await tester.tap(find.text('Guión Literario'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('btn_toggle_script_reading_mode')), findsOneWidget);
+
+    // Switch to Agentes IA (Gemini) tab and open Gemini API config dialog
+    final agentsTab = find.text('Agentes IA');
+    await tester.ensureVisible(agentsTab);
+    await tester.pumpAndSettle();
+    await tester.tap(agentsTab);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Sala de Control — 5 Agentes Gemini'), findsOneWidget);
+    expect(find.byKey(const Key('btn_open_gemini_config')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_open_gemini_config')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('input_gemini_api_key')), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+
+    // Verify Prompts IA is accessible as its own separate tab
+    final promptsTab = find.text('Prompts IA');
+    await tester.ensureVisible(promptsTab);
+    await tester.pumpAndSettle();
+    await tester.tap(promptsTab);
+    await tester.pumpAndSettle();
   });
 }

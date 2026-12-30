@@ -438,6 +438,9 @@ create table if not exists public.sb_projects (
   color_palette text not null default '',
   global_consistency_rules text not null default '',
   director_notes text not null default '',
+  narrative_style_guide text not null default '',
+  target_episode_duration_sec numeric not null default 120.0,
+  default_act_count integer not null default 5,
   default_aspect_ratio text not null default '16:9',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -486,6 +489,9 @@ create table if not exists public.sb_episodes (
   episode_number integer not null default 1,
   title text not null,
   synopsis text not null default '',
+  episode_idea_notes text not null default '',
+  continuity_summary text not null default '',
+  acts_json jsonb not null default '[]'::jsonb,
   grid_columns integer not null default 3,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -497,6 +503,8 @@ create table if not exists public.sb_scenes (
   project_id uuid not null references public.sb_projects(id) on delete cascade,
   position integer not null default 0,
   title text not null default '',
+  act_id text,
+  beat_id text,
   aspect_ratio text not null default '16:9',
   col_span integer not null default 1,
   image_url text,

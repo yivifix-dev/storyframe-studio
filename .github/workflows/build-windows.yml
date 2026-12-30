@@ -55,18 +55,21 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.1
-          name: StoryFrame Studio v1.3.1 (Windows x64)
+          tag_name: v1.4.0
+          name: StoryFrame Studio v1.4.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.3.1 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.4.0 — Escritorio Windows (x64)
 
-            Mejora de rendimiento en v1.3.1:
-            - **Escritura instantánea y fluida (0 lag)**:
-              - Caché LRU en memoria para imágenes base64 (hojas de personaje / turnaround y keyframes) para no volver a decodificarlas en cada tecla.
-              - Debounce inteligente al escribir en el editor de escena, tablero y Biblia del Proyecto (sin reconstruir toda la pantalla en cada carácter).
-              - Guardado local diferido (`debounce` + serialización JSON en hilo secundario con `compute`) para que proyectos con muchas imágenes nunca congelen la interfaz al teclear.
-            - Incluye todas las novedades anteriores: panel lateral izquierdo minimizable (`«` / `»`), **Lámina (Hoja)** con botón Ocultar/Ver textos y **Turnaround Sheet 360°**.
+            Novedades principales en v1.4.0:
+            - **Nueva pestaña `Guión (5 Actos)`** (separada de `Prompts IA`):
+              - **Estructura episódica en 5 Actos** (editable a 3, 4, 5 o personalizados) con objetivos dramáticos, **Giros / Ganchos de cierre (Cliffhangers)**, presupuesto de tiempo (objetivo vs real) y nivel de producción IA (*Montaje rápido / Normal / Hero Shot IA*).
+              - **3 sub-vistas sincronizadas**: `Actos y Escaleta` (Columnas Kanban o Lista vertical + arrastrar beats entre actos), `Guión Literario` (con **Modo Lectura** y copia del libreto completo) y `Puente a Storyboard` (convierte beats a viñetas con 1 clic y filtra el tablero por Acto).
+            - **Nueva pestaña `Agentes IA` articulada con Google Gemini API**:
+              - **5 Agentes especializados**: 1. Ideador → 2. Crítico/Analista → 3. Guionista 5 Actos → 4. Director de Storyboard (Acto por Acto) → 5. Artista de Keyframes (adjunta automáticamente tus **Hojas de Personaje / Turnaround 360°** y escenarios como referencias visuales).
+              - **Ahorro de tokens y cero alucinaciones**: contexto compacto en 3 capas, memoria rodante de episodios, salidas JSON estrictas, enrutamiento de modelos (`Flash-Lite` para ideas/crítica, `Flash/Pro` para guión/storyboard, `Nano Banana` para imágenes), compuertas de aprobación humana, contador real de tokens y monitor en vivo con inspector de contexto.
+              - **Botón `Gemini API`** en la barra superior para pegar tu clave local y detectar modelos disponibles en vivo.
+            - **Biblia del Proyecto ampliada**: nueva tarjeta de **Estilo Narrativo Episódico** compartida por todos los episodios.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

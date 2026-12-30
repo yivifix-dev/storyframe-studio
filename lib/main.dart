@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'models/storyboard_models.dart';
 import 'services/supabase_sync_service.dart';
 import 'state/studio_controller.dart';
+import 'widgets/agents_control_view.dart';
+import 'widgets/gemini_config_dialog.dart';
 import 'widgets/procedural_sketch_art.dart';
 import 'widgets/project_bible_view.dart';
 import 'widgets/script_ai_view.dart';
+import 'widgets/script_workspace_view.dart';
 import 'widgets/storyboard_board_view.dart';
 import 'widgets/storyboard_sheet_view.dart';
 import 'widgets/supabase_sync_dialog.dart';
@@ -246,6 +249,34 @@ class StudioShell extends StatelessWidget {
               ],
             ),
             actions: [
+              // Gemini API Quick Config Button
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: OutlinedButton.icon(
+                  key: const Key('btn_topbar_gemini_api'),
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => GeminiConfigDialog(controller: controller),
+                  ),
+                  icon: Icon(
+                    Icons.auto_awesome,
+                    size: 15,
+                    color: controller.geminiConfig.hasApiKey
+                        ? const Color(0xFF059669)
+                        : cs.primary,
+                  ),
+                  label: Text(
+                    screenW >= 1080
+                        ? (controller.geminiConfig.hasApiKey
+                            ? 'Gemini OK'
+                            : 'Gemini API')
+                        : 'Gemini',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+
               // Supabase Cloud / Local Sync Status Button
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -331,82 +362,69 @@ class StudioShell extends StatelessWidget {
                 ),
               const SizedBox(width: 6),
             ],
-            bottom: screenW >= 780
-                ? PreferredSize(
-                    preferredSize: const Size.fromHeight(46),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 6),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          top: BorderSide(color: cs.outlineVariant),
-                          bottom: BorderSide(color: cs.outlineVariant),
-                        ),
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: SegmentedButton<StudioTab>(
-                          showSelectedIcon: false,
-                          style: const ButtonStyle(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          segments: const [
-                            ButtonSegment(
-                              value: StudioTab.board,
-                              icon: Icon(Icons.grid_view_outlined, size: 16),
-                              label: Text('Tablero Storyboard'),
-                            ),
-                            ButtonSegment(
-                              value: StudioTab.sheet,
-                              icon: Icon(Icons.view_module_outlined, size: 16),
-                              label: Text('Lámina (Hoja)'),
-                            ),
-                            ButtonSegment(
-                              value: StudioTab.scriptAi,
-                              icon: Icon(Icons.auto_awesome_outlined, size: 16),
-                              label: Text('Guión & Prompt IA'),
-                            ),
-                            ButtonSegment(
-                              value: StudioTab.bible,
-                              icon: Icon(Icons.menu_book_outlined, size: 16),
-                              label: Text('Biblia del Proyecto'),
-                            ),
-                            ButtonSegment(
-                              value: StudioTab.timeline,
-                              icon: Icon(Icons.timeline_outlined, size: 16),
-                              label: Text('Línea de Tiempo & Animatic'),
-                            ),
-                          ],
-                          selected: {controller.activeTab},
-                          onSelectionChanged: (s) => controller.setTab(s.first),
-                        ),
-                      ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(46),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: cs.outlineVariant),
+                    bottom: BorderSide(color: cs.outlineVariant),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedButton<StudioTab>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
                     ),
-                  )
-                : null,
+                    segments: const [
+                      ButtonSegment(
+                        value: StudioTab.board,
+                        icon: Icon(Icons.grid_view_outlined, size: 15),
+                        label: Text('Tablero Storyboard'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.sheet,
+                        icon: Icon(Icons.view_module_outlined, size: 15),
+                        label: Text('Lámina (Hoja)'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.script,
+                        icon: Icon(Icons.auto_stories_outlined, size: 15),
+                        label: Text('Guión (5 Actos)'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.agents,
+                        icon: Icon(Icons.hub_outlined, size: 15),
+                        label: Text('Agentes IA'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.scriptAi,
+                        icon: Icon(Icons.auto_awesome_outlined, size: 15),
+                        label: Text('Prompts IA'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.bible,
+                        icon: Icon(Icons.menu_book_outlined, size: 15),
+                        label: Text('Biblia del Proyecto'),
+                      ),
+                      ButtonSegment(
+                        value: StudioTab.timeline,
+                        icon: Icon(Icons.timeline_outlined, size: 15),
+                        label: Text('Línea de Tiempo'),
+                      ),
+                    ],
+                    selected: {controller.activeTab},
+                    onSelectionChanged: (s) => controller.setTab(s.first),
+                  ),
+                ),
+              ),
+            ),
           ),
-          bottomNavigationBar: screenW < 780
-              ? NavigationBar(
-                  selectedIndex: controller.activeTab.index,
-                  onDestinationSelected: (i) =>
-                      controller.setTab(StudioTab.values[i]),
-                  destinations: const [
-                    NavigationDestination(
-                        icon: Icon(Icons.grid_view_outlined), label: 'Tablero'),
-                    NavigationDestination(
-                        icon: Icon(Icons.view_module_outlined),
-                        label: 'Lámina'),
-                    NavigationDestination(
-                        icon: Icon(Icons.auto_awesome_outlined),
-                        label: 'Guión IA'),
-                    NavigationDestination(
-                        icon: Icon(Icons.menu_book_outlined), label: 'Biblia'),
-                    NavigationDestination(
-                        icon: Icon(Icons.timeline_outlined), label: 'Tiempo'),
-                  ],
-                )
-              : null,
           body: Row(
             children: [
               if (showPermanentLeft)
@@ -473,6 +491,10 @@ class StudioShell extends StatelessWidget {
         return StoryboardBoardView(controller: controller);
       case StudioTab.sheet:
         return StoryboardSheetView(controller: controller);
+      case StudioTab.script:
+        return ScriptWorkspaceView(controller: controller);
+      case StudioTab.agents:
+        return AgentsControlView(controller: controller);
       case StudioTab.scriptAi:
         return ScriptAiView(controller: controller);
       case StudioTab.bible:

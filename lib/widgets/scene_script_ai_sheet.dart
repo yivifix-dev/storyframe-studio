@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/storyboard_models.dart';
 import '../services/ai_prompt_assistant.dart';
 import '../state/studio_controller.dart';
+import 'gemini_config_dialog.dart';
 import 'procedural_sketch_art.dart';
 import 'sketch_canvas_dialog.dart';
 
@@ -37,6 +38,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
 
   Timer? _textDebounceTimer;
   bool _hasPendingTextEdits = false;
+  bool _generatingGeminiImage = false;
   AiPromptFormat _promptFormat = AiPromptFormat.videoMotion;
 
   StoryScene? _findScene() {
@@ -191,6 +193,42 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     );
     if (pngBytes != null) {
       await widget.controller.setSceneImageBytes(scene.id, pngBytes);
+    }
+  }
+
+  Future<void> _generateKeyframeWithGemini(StoryScene scene) async {
+    _flushTextEdits(immediateSave: true);
+    if (!widget.controller.geminiService.isConfigured) {
+      await showDialog(
+        context: context,
+        builder: (_) => GeminiConfigDialog(controller: widget.controller),
+      );
+      if (!widget.controller.geminiService.isConfigured) return;
+    }
+
+    setState(() => _generatingGeminiImage = true);
+    try {
+      await widget.controller.generateSceneKeyframeWithGemini(scene.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Keyframe generado con Gemini para Escena #${(scene.position + 1).toString().padLeft(2, '0')}.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _generatingGeminiImage = false);
     }
   }
 
@@ -400,6 +438,27 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                                     size: 15),
                                 label: const Text('Subir Keyframe',
                                     style: TextStyle(fontSize: 12)),
+                              ),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact),
+                                onPressed: _generatingGeminiImage
+                                    ? null
+                                    : () => _generateKeyframeWithGemini(scene),
+                                icon: _generatingGeminiImage
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.auto_awesome, size: 14),
+                                label: Text(
+                                  _generatingGeminiImage
+                                      ? 'Generando...'
+                                      : 'Generar Gemini',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                               ),
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(

@@ -1,0 +1,902 @@
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models/agent_models.dart';
+import '../models/storyboard_models.dart';
+import 'ai_prompt_assistant.dart';
+import 'gemini_service.dart';
+
+/// Coordinates the 5 specialized Gemini AI Agents inside StoryFrame Studio:
+/// 1. Ideator (Showrunner)
+/// 2. Critic / Viability Analyst
+/// 3. Episodic Screenwriter (5-Act Structure + Escaleta + Literary Script)
+/// 4. Storyboard Director (Act-by-Act Scene Sequencer)
+/// 5. Keyframe Artist (Multimodal Image Gen with Turnaround 360° References)
+class AgentOrchestrator extends ChangeNotifier {
+  final GeminiService gemini;
+  final Uuid _uuid = const Uuid();
+
+  final Map<AgentStageId, AgentStepStatus> _statuses = {
+    for (final s in AgentStageId.values) s: AgentStepStatus.idle,
+  };
+
+  List<EpisodeIdea> _ideas = [];
+  final List<AgentRunLogEntry> _logs = [];
+  TokenUsage _sessionUsage = const TokenUsage();
+  String _currentActivity = 'Listo para ejecutar agentes Gemini.';
+  bool _isBatchRunning = false;
+  bool _cancelRequested = false;
+  int _imageProgressDone = 0;
+  int _imageProgressTotal = 0;
+
+  AgentOrchestrator(this.gemini);
+
+  Map<AgentStageId, AgentStepStatus> get statuses => Map.unmodifiable(_statuses);
+  AgentStepStatus statusOf(AgentStageId stage) =>
+      _statuses[stage] ?? AgentStepStatus.idle;
+  List<EpisodeIdea> get ideas => List.unmodifiable(_ideas);
+  List<AgentRunLogEntry> get logs => List.unmodifiable(_logs);
+  TokenUsage get sessionUsage => _sessionUsage;
+  String get currentActivity => _currentActivity;
+  bool get isAnyRunning =>
+      _statuses.values.any((s) => s == AgentStepStatus.running) ||
+      _isBatchRunning;
+  int get imageProgressDone => _imageProgressDone;
+  int get imageProgressTotal => _imageProgressTotal;
+
+  EpisodeIdea? get selectedIdea {
+    for (final idea in _ideas) {
+      if (idea.selected) return idea;
+    }
+    return _ideas.isNotEmpty ? _ideas.first : null;
+  }
+
+  void selectIdea(String ideaId) {
+    _ideas = _ideas
+        .map((i) => i.copyWith(selected: i.id == ideaId))
+        .toList();
+    notifyListeners();
+  }
+
+  void setManualIdea(String title, String premise) {
+    final manual = EpisodeIdea(
+      id: _uuid.v4(),
+      title: title.trim().isEmpty ? 'Idea personalizada' : title.trim(),
+      premise: premise.trim(),
+      recommended: true,
+      selected: true,
+    );
+    _ideas = [
+      manual,
+      ..._ideas.map((i) => i.copyWith(selected: false)),
+    ];
+    _statuses[AgentStageId.ideator] = AgentStepStatus.completed;
+    _statuses[AgentStageId.critic] = AgentStepStatus.completed;
+    notifyListeners();
+  }
+
+  void requestCancelBatch() {
+    _cancelRequested = true;
+    _currentActivity = 'Deteniendo ejecución al terminar el paso actual...';
+    notifyListeners();
+  }
+
+  void clearLogsAndUsage() {
+    _logs.clear();
+    _sessionUsage = const TokenUsage();
+    _currentActivity = 'Historial y contador de tokens reiniciados.';
+    notifyListeners();
+  }
+
+  void _log({
+    required AgentStageId stage,
+    required String agentLabel,
+    required String modelUsed,
+    required String message,
+    TokenUsage usage = const TokenUsage(),
+    String? contextSnapshot,
+    bool isError = false,
+  }) {
+    _sessionUsage = _sessionUsage + usage;
+    _logs.insert(
+      0,
+      AgentRunLogEntry(
+        timestamp: DateTime.now(),
+        stage: stage,
+        agentLabel: agentLabel,
+        modelUsed: modelUsed,
+        message: message,
+        usage: usage,
+        contextSnapshot: contextSnapshot,
+        isError: isError,
+      ),
+    );
+    if (_logs.length > 100) {
+      _logs.removeRange(100, _logs.length);
+    }
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // AGENT 1: IDEATOR (SHOWRUNNER)
+  // ---------------------------------------------------------------------------
+  Future<List<EpisodeIdea>> runIdeator({
+    required StoryboardProject project,
+    required StoryEpisode episode,
+    String seedPrompt = '',
+  }) async {
+    const stage = AgentStageId.ideator;
+    final model = gemini.config.fastModel;
+    _statuses[stage] = AgentStepStatus.running;
+    _currentActivity = 'Agente 1 (Ideador) generando propuestas de episodio...';
+    notifyListeners();
+
+    final compactBible = GeminiService.buildCompactBible(project);
+    final memory = GeminiService.buildRollingEpisodesMemory(project, episode);
+    final userPrompt = '''
+$compactBible
+
+$memory
+
+EPISODIO ACTUAL: Ep.${episode.episodeNumber} "${episode.title}"
+PETICIÓN / SEMILLA DEL CREADOR: ${seedPrompt.trim().isEmpty ? 'Propón 5 ideas frescas y adictivas coherentes con la Biblia y sin repetir episodios previos.' : seedPrompt.trim()}
+
+Devuelve ÚNICAMENTE JSON válido con este formato exacto:
+{
+  "ideas": [
+    {
+      "title": "Título breve",
+      "premise": "Premisa de 2 frases claras",
+      "main_conflict": "Conflicto principal",
+      "hook_twist": "Giro principal o gancho final"
+    }
+  ]
+}
+''';
+
+    try {
+      final res = await gemini.generateJson(
+        model: model,
+        systemInstruction:
+            'Eres un Showrunner experto en series episódicas para animación y video IA. Responde en español, conciso, creativo y estrictamente fiel a la Biblia del proyecto. Devuelve SOLO JSON.',
+        userPrompt: userPrompt,
+        temperature: 0.8,
+      );
+
+      final map = res.data as Map<String, dynamic>;
+      final rawList = (map['ideas'] as List?) ?? const [];
+      final parsed = <EpisodeIdea>[];
+      for (int i = 0; i < rawList.length; i++) {
+        final item = rawList[i];
+        if (item is! Map<String, dynamic>) continue;
+        parsed.add(
+          EpisodeIdea(
+            id: _uuid.v4(),
+            title: (item['title'] ?? 'Idea ${i + 1}').toString(),
+            premise: (item['premise'] ?? '').toString(),
+            mainConflict: (item['main_conflict'] ?? '').toString(),
+            hookTwist: (item['hook_twist'] ?? '').toString(),
+            selected: i == 0,
+          ),
+        );
+      }
+
+      _ideas = parsed;
+      _statuses[stage] = AgentStepStatus.completed;
+      _currentActivity = 'Agente 1 generó ${parsed.length} ideas.';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 1 · Ideador',
+        modelUsed: model,
+        message: 'Generó ${parsed.length} propuestas para Ep.${episode.episodeNumber}.',
+        usage: res.usage,
+        contextSnapshot: userPrompt,
+      );
+      return parsed;
+    } catch (e) {
+      _statuses[stage] = AgentStepStatus.error;
+      _currentActivity = 'Error en Agente 1 (Ideador): $e';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 1 · Ideador',
+        modelUsed: model,
+        message: e.toString(),
+        contextSnapshot: userPrompt,
+        isError: true,
+      );
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AGENT 2: CRITIC / VIABILITY ANALYST
+  // ---------------------------------------------------------------------------
+  Future<List<EpisodeIdea>> runCritic({
+    required StoryboardProject project,
+  }) async {
+    if (_ideas.isEmpty) {
+      throw Exception('Ejecuta primero el Agente 1 (Ideador) para tener ideas que analizar.');
+    }
+    const stage = AgentStageId.critic;
+    final model = gemini.config.fastModel;
+    _statuses[stage] = AgentStepStatus.running;
+    _currentActivity = 'Agente 2 (Crítico) evaluando retención y viabilidad IA...';
+    notifyListeners();
+
+    final compactBible = GeminiService.buildCompactBible(project);
+    final ideasJson = _ideas
+        .asMap()
+        .entries
+        .map((e) => {
+              'index': e.key,
+              'title': e.value.title,
+              'premise': e.value.premise,
+              'main_conflict': e.value.mainConflict,
+              'hook_twist': e.value.hookTwist,
+            })
+        .toList();
+
+    final userPrompt = '''
+$compactBible
+
+IDEAS A EVALUAR:
+${ideasJson.map((m) => '#${m['index']}: ${m['title']} — ${m['premise']} | Conflicto: ${m['main_conflict']} | Giro: ${m['hook_twist']}').join('\n')}
+
+Evalúa cada idea (0-100) según: gancho inicial, ritmo para 5 actos con cliffhangers, coherencia con la Biblia y viabilidad visual en Video IA (sin mutaciones complejas). Marca las 2 mejores con "recommended": true.
+Devuelve SOLO JSON exacto:
+{
+  "evaluations": [
+    {
+      "index": 0,
+      "score": 92,
+      "recommended": true,
+      "ai_feasibility": "Alta / Media / Compleja + razón breve",
+      "critique": "Pros y contras concisos en 2 líneas"
+    }
+  ]
+}
+''';
+
+    try {
+      final res = await gemini.generateJson(
+        model: model,
+        systemInstruction:
+            'Eres un Analista de Guión y Productor de Video IA estricto y objetivo. Evalúa ideas en español con criterio comercial y técnico. Devuelve SOLO JSON.',
+        userPrompt: userPrompt,
+        temperature: 0.35,
+      );
+
+      final map = res.data as Map<String, dynamic>;
+      final evals = (map['evaluations'] as List?) ?? const [];
+      final updated = List<EpisodeIdea>.from(_ideas);
+
+      for (final ev in evals) {
+        if (ev is! Map<String, dynamic>) continue;
+        final idx = (ev['index'] as num?)?.toInt() ?? -1;
+        if (idx < 0 || idx >= updated.length) continue;
+        updated[idx] = updated[idx].copyWith(
+          criticScore: (ev['score'] as num?)?.toInt(),
+          recommended: ev['recommended'] == true,
+          aiFeasibility: (ev['ai_feasibility'] ?? '').toString(),
+          criticNotes: (ev['critique'] ?? '').toString(),
+        );
+      }
+
+      // Auto-select top scored idea
+      updated.sort((a, b) => (b.criticScore ?? 0).compareTo(a.criticScore ?? 0));
+      _ideas = updated
+          .asMap()
+          .entries
+          .map((e) => e.value.copyWith(selected: e.key == 0))
+          .toList();
+
+      _statuses[stage] = gemini.config.pauseBetweenSteps
+          ? AgentStepStatus.waitingApproval
+          : AgentStepStatus.completed;
+      _currentActivity =
+          'Agente 2 evaluó ${_ideas.length} ideas. Mejor recomendada: "${_ideas.first.title}".';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 2 · Crítico',
+        modelUsed: model,
+        message:
+            'Recomendó "${_ideas.first.title}" (${_ideas.first.criticScore ?? 0}/100). Esperando selección del director.',
+        usage: res.usage,
+        contextSnapshot: userPrompt,
+      );
+      return _ideas;
+    } catch (e) {
+      _statuses[stage] = AgentStepStatus.error;
+      _currentActivity = 'Error en Agente 2 (Crítico): $e';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 2 · Crítico',
+        modelUsed: model,
+        message: e.toString(),
+        contextSnapshot: userPrompt,
+        isError: true,
+      );
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AGENT 3: EPISODIC SCREENWRITER (5-ACT STRUCTURE + ESCALETA + LITERARY SCRIPT)
+  // ---------------------------------------------------------------------------
+  Future<({List<StoryAct> acts, String continuitySummary, String episodeTitle})>
+      runScreenwriter({
+    required StoryboardProject project,
+    required StoryEpisode episode,
+    String? customIdeaSummary,
+    StoryAct? singleActToRegenerate,
+  }) async {
+    const stage = AgentStageId.screenwriter;
+    final model = gemini.config.writerModel;
+    _statuses[stage] = AgentStepStatus.running;
+    _currentActivity = singleActToRegenerate != null
+        ? 'Agente 3 (Guionista) reescribiendo ${singleActToRegenerate.shortLabel}...'
+        : 'Agente 3 (Guionista) escribiendo estructura de ${project.defaultActCount} Actos, Escaleta y Libreto...';
+    notifyListeners();
+
+    final compactBible = GeminiService.buildCompactBible(project);
+    final memory = GeminiService.buildRollingEpisodesMemory(project, episode);
+    final chosen = selectedIdea;
+    final ideaBlock = (customIdeaSummary != null && customIdeaSummary.trim().isNotEmpty)
+        ? customIdeaSummary.trim()
+        : (chosen != null
+            ? 'Título: ${chosen.title}\nPremisa: ${chosen.premise}\nConflicto: ${chosen.mainConflict}\nGiro: ${chosen.hookTwist}'
+            : (episode.episodeIdeaNotes.trim().isNotEmpty
+                ? episode.episodeIdeaNotes.trim()
+                : 'Episodio "${episode.title}": ${episode.synopsis}'));
+
+    final actCount = project.defaultActCount.clamp(3, 6);
+    final singleActInstruction = singleActToRegenerate != null
+        ? '''
+MODO REGENERACIÓN DE UN SOLO ACTO (ahorro de tokens):
+Reescribe ÚNICAMENTE el Acto ${singleActToRegenerate.actNumber} ("${singleActToRegenerate.title}").
+Devuelve el array "acts" con ese único acto (act_number: ${singleActToRegenerate.actNumber}) y 2-3 beats detallados.
+'''
+        : '''
+Construye exactamente $actCount ACTOS siguiendo el estilo narrativo episódico definido:
+- Acto I: Presenta el conflicto principal del episodio y pone en marcha las subtramas.
+- Actos II, III y IV (si hay 5 actos): Desarrollan la investigación/pruebas, complican los problemas y elevan la tensión. Cada acto termina con un giro o cliffhanger menor.
+- Último Acto (Acto V o IV): Contiene el clímax del episodio, resuelve la trama semanal y deja una puerta abierta/gancho al siguiente capítulo.
+Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).
+''';
+
+    final userPrompt = '''
+$compactBible
+
+$memory
+
+IDEA APROBADA DEL EPISODIO:
+$ideaBlock
+
+$singleActInstruction
+
+Usa ÚNICAMENTE los character_ids y location_id exactos listados en la Biblia cuando corresponda.
+Devuelve SOLO JSON válido con este esquema exacto:
+{
+  "episode_title": "Título sugerido del episodio",
+  "continuity_summary": "Resumen compacto de máx 120 palabras de qué ocurre, qué cambia en los personajes y el gancho final (para memoria del próximo episodio)",
+  "acts": [
+    {
+      "act_number": 1,
+      "title": "Acto I · Nombre evocador",
+      "dramatic_function": "Función dramática del acto",
+      "objective": "Objetivo concreto de este tramo",
+      "cliffhanger_hook": "Giro o gancho con el que cierra este acto",
+      "target_duration_sec": 24,
+      "ai_complexity": "Normal",
+      "beats": [
+        {
+          "title": "Título corto del beat",
+          "action_summary": "Resumen de escaleta en 1-2 frases",
+          "narrative_prose": "Desarrollo literario visual del beat (qué se ve y siente)",
+          "dialogue_text": "PERSONAJE: Línea de diálogo o Voz en off",
+          "sfx_notes": "Sonido ambiente, efectos o música",
+          "twist_or_emotion": "Emoción o micro-giro del beat",
+          "estimated_duration_sec": 8,
+          "ai_complexity": "Normal",
+          "location_id": null,
+          "character_ids": []
+        }
+      ]
+    }
+  ]
+}
+''';
+
+    try {
+      final res = await gemini.generateJson(
+        model: model,
+        systemInstruction:
+            'Eres un Guionista Jefe de series episódicas animadas y video IA. Escribes en español con ritmo visual cinematográfico, diálogos naturales y cero relleno. Respetas estrictamente la Biblia del Proyecto. Devuelve SOLO JSON.',
+        userPrompt: userPrompt,
+        temperature: 0.72,
+      );
+
+      final map = res.data as Map<String, dynamic>;
+      final rawActs = (map['acts'] as List?) ?? const [];
+      final validCharIds = project.characters.map((c) => c.id).toSet();
+      final validLocIds = project.locations.map((l) => l.id).toSet();
+
+      final parsedActs = <StoryAct>[];
+      for (int i = 0; i < rawActs.length; i++) {
+        final aMap = rawActs[i];
+        if (aMap is! Map<String, dynamic>) continue;
+        final actNum = (aMap['act_number'] as num?)?.toInt() ?? (i + 1);
+        final actId = singleActToRegenerate?.id ?? _uuid.v4();
+        final rawBeats = (aMap['beats'] as List?) ?? const [];
+        final parsedBeats = <StoryBeat>[];
+        for (int bIdx = 0; bIdx < rawBeats.length; bIdx++) {
+          final bMap = rawBeats[bIdx];
+          if (bMap is! Map<String, dynamic>) continue;
+          final locRaw = bMap['location_id']?.toString();
+          final charsRaw = ((bMap['character_ids'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .where(validCharIds.contains)
+              .toList();
+          final comp = (bMap['ai_complexity'] ?? 'Normal').toString();
+          parsedBeats.add(
+            StoryBeat(
+              id: _uuid.v4(),
+              actId: actId,
+              episodeId: episode.id,
+              projectId: project.id,
+              position: bIdx,
+              title: (bMap['title'] ?? 'Beat ${bIdx + 1}').toString(),
+              actionSummary: (bMap['action_summary'] ?? '').toString(),
+              narrativeProse: (bMap['narrative_prose'] ?? '').toString(),
+              dialogueText: (bMap['dialogue_text'] ?? '').toString(),
+              sfxNotes: (bMap['sfx_notes'] ?? '').toString(),
+              twistOrEmotion: (bMap['twist_or_emotion'] ?? '').toString(),
+              estimatedDurationSec:
+                  ((bMap['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0)
+                      .clamp(2.0, 60.0),
+              aiComplexity: StoryConstants.aiComplexities.contains(comp)
+                  ? comp
+                  : 'Normal',
+              locationId:
+                  (locRaw != null && validLocIds.contains(locRaw)) ? locRaw : null,
+              characterIds: charsRaw,
+            ),
+          );
+        }
+
+        final actComp = (aMap['ai_complexity'] ?? 'Normal').toString();
+        parsedActs.add(
+          StoryAct(
+            id: actId,
+            episodeId: episode.id,
+            projectId: project.id,
+            actNumber: actNum,
+            title: (aMap['title'] ??
+                    'Acto ${StoryConstants.romanNumeral(actNum)}')
+                .toString(),
+            dramaticFunction: (aMap['dramatic_function'] ?? '').toString(),
+            objective: (aMap['objective'] ?? '').toString(),
+            cliffhangerHook: (aMap['cliffhanger_hook'] ?? '').toString(),
+            targetDurationSec:
+                ((aMap['target_duration_sec'] as num?)?.toDouble() ?? 24.0)
+                    .clamp(8.0, 300.0),
+            aiComplexity: StoryConstants.aiComplexities.contains(actComp)
+                ? actComp
+                : 'Normal',
+            colorHex: StoryConstants.actPaletteHexes[
+                (actNum - 1) % StoryConstants.actPaletteHexes.length],
+            beats: parsedBeats,
+          ),
+        );
+      }
+
+      if (parsedActs.isEmpty) {
+        throw Exception('El Guionista no devolvió actos válidos.');
+      }
+
+      final summary = (map['continuity_summary'] ?? '').toString().trim();
+      final epTitle = (map['episode_title'] ?? episode.title).toString().trim();
+
+      _statuses[stage] = gemini.config.pauseBetweenSteps
+          ? AgentStepStatus.waitingApproval
+          : AgentStepStatus.completed;
+      _statuses[AgentStageId.critic] = AgentStepStatus.completed;
+      _currentActivity = singleActToRegenerate != null
+          ? 'Agente 3 actualizó ${singleActToRegenerate.shortLabel} (${parsedActs.first.beats.length} beats).'
+          : 'Agente 3 generó ${parsedActs.length} actos y ${parsedActs.fold<int>(0, (s, a) => s + a.beats.length)} beats.';
+
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 3 · Guionista 5 Actos',
+        modelUsed: model,
+        message: _currentActivity,
+        usage: res.usage,
+        contextSnapshot: userPrompt,
+      );
+
+      return (
+        acts: parsedActs,
+        continuitySummary: summary,
+        episodeTitle: epTitle.isEmpty ? episode.title : epTitle,
+      );
+    } catch (e) {
+      _statuses[stage] = AgentStepStatus.error;
+      _currentActivity = 'Error en Agente 3 (Guionista): $e';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 3 · Guionista 5 Actos',
+        modelUsed: model,
+        message: e.toString(),
+        contextSnapshot: userPrompt,
+        isError: true,
+      );
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AGENT 4: STORYBOARD DIRECTOR (ACT-BY-ACT SCENE SEQUENCER — LOW TOKENS!)
+  // ---------------------------------------------------------------------------
+  Future<List<StoryScene>> runStoryboardDirector({
+    required StoryboardProject project,
+    required StoryEpisode episode,
+    StoryAct? onlyForAct,
+  }) async {
+    final targetActs = onlyForAct != null
+        ? [onlyForAct]
+        : List<StoryAct>.from(episode.acts)
+      ..sort((a, b) => a.actNumber.compareTo(b.actNumber));
+
+    if (targetActs.isEmpty) {
+      throw Exception(
+        'Crea o genera primero los Actos y Beats en la pestaña "Guión (5 Actos)".',
+      );
+    }
+
+    const stage = AgentStageId.storyboardDirector;
+    final model = gemini.config.writerModel;
+    _statuses[stage] = AgentStepStatus.running;
+    _isBatchRunning = true;
+    _cancelRequested = false;
+    notifyListeners();
+
+    final compactBible = GeminiService.buildCompactBible(project);
+    final validCharIds = project.characters.map((c) => c.id).toSet();
+    final validLocIds = project.locations.map((l) => l.id).toSet();
+    final validPropIds = project.props.map((p) => p.id).toSet();
+
+    final createdScenes = <StoryScene>[];
+    String lastSceneBridge = episode.scenes.isNotEmpty
+        ? 'Última escena previa: "${episode.scenes.last.title}" — ${episode.scenes.last.contextText}'
+        : 'Inicio absoluto del episodio.';
+
+    try {
+      for (final act in targetActs) {
+        if (_cancelRequested) break;
+        _currentActivity =
+            'Agente 4 (Director Storyboard) planificando planos para ${act.shortLabel}...';
+        notifyListeners();
+
+        final beatsBlock = act.beats.isEmpty
+            ? '- (Sin beats detallados; usa el objetivo del acto: ${act.objective})'
+            : act.beats
+                .asMap()
+                .entries
+                .map((e) =>
+                    'Beat ${e.key + 1} (id="${e.value.id}") "${e.value.title}" [${e.value.estimatedDurationSec.round()}s, ${e.value.aiComplexity}]:\n'
+                    '  Escaleta: ${e.value.actionSummary}\n'
+                    '  Narrativa: ${e.value.narrativeProse}\n'
+                    '  Diálogo: ${e.value.dialogueText}\n'
+                    '  SFX: ${e.value.sfxNotes}')
+                .join('\n');
+
+        final userPrompt = '''
+$compactBible
+
+CONTINUIDAD DESDE ESCENA ANTERIOR:
+$lastSceneBridge
+
+ACTO A SECUENCIAR EN STORYBOARD:
+${act.title} (${act.dramaticFunction})
+Objetivo: ${act.objective}
+Gancho de cierre: ${act.cliffhangerHook}
+Duración meta del acto: ${act.targetDurationSec.round()}s
+
+BEATS DE ESTE ACTO:
+$beatsBlock
+
+Convierte este acto en la mejor secuencia cinematográfica de escenas/planos (entre 2 y 5 escenas) para producción con generadores de Imagen y Video IA.
+Reglas:
+- Cada escena dura entre 3 y 8 segundos (ideal para clips I2V).
+- Usa shot_type de esta lista: ${StoryConstants.shotTypes.join(', ')}.
+- Usa camera_move de esta lista: ${StoryConstants.cameraMoves.join(', ')}.
+- Usa aspect_ratio de esta lista: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16 (predeterminado: ${project.defaultAspectRatio}).
+- Incluye "beat_id" exacto cuando la escena venga de un beat.
+
+Devuelve SOLO JSON válido:
+{
+  "scenes": [
+    {
+      "beat_id": null,
+      "title": "Título breve del plano",
+      "aspect_ratio": "${project.defaultAspectRatio}",
+      "col_span": 1,
+      "duration_sec": 5,
+      "shot_type": "Plano Medio (PM)",
+      "camera_move": "Push-in (Acercamiento)",
+      "lens": "35mm",
+      "transition": "Corte directo",
+      "location_id": null,
+      "character_ids": [],
+      "prop_ids": [],
+      "context_text": "Descripción visual corta (aparece debajo de la viñeta)",
+      "narrative_script": "INICIO -> DESARROLLO -> CIERRE del clip",
+      "dialogue_text": "Diálogo o voz en off si aplica",
+      "continuity_note": "Cómo enlaza exactamente con el plano anterior",
+      "image_prompt_notes": "Encuadre, luz y composición estática para Keyframe",
+      "video_motion_notes": "Movimiento físico y cámara para Video IA (I2V)"
+    }
+  ]
+}
+''';
+
+        final res = await gemini.generateJson(
+          model: model,
+          systemInstruction:
+              'Eres un Director de Fotografía y Storyboard especializado en animación con IA (Veo, Kling, Runway, Nano Banana). Diseñas secuencias claras, sin saltos de eje y con continuidad visual impecable. Responde en español y devuelve SOLO JSON.',
+          userPrompt: userPrompt,
+          temperature: 0.55,
+        );
+
+        final map = res.data as Map<String, dynamic>;
+        final rawScenes = (map['scenes'] as List?) ?? const [];
+        int actScenesCount = 0;
+
+        for (final sMap in rawScenes) {
+          if (sMap is! Map<String, dynamic>) continue;
+          final shot = (sMap['shot_type'] ?? 'Plano Medio (PM)').toString();
+          final cam = (sMap['camera_move'] ?? 'Fijo').toString();
+          final trans = (sMap['transition'] ?? 'Corte directo').toString();
+          final ratio = (sMap['aspect_ratio'] ?? project.defaultAspectRatio)
+              .toString();
+          final validRatio = AspectPreset.all.any((a) => a.code == ratio)
+              ? ratio
+              : project.defaultAspectRatio;
+          final locRaw = sMap['location_id']?.toString();
+          final beatRaw = sMap['beat_id']?.toString();
+          final charIds = ((sMap['character_ids'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .where(validCharIds.contains)
+              .toList();
+          final propIds = ((sMap['prop_ids'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .where(validPropIds.contains)
+              .toList();
+
+          final scene = StoryScene(
+            id: _uuid.v4(),
+            episodeId: episode.id,
+            projectId: project.id,
+            position: createdScenes.length,
+            title: (sMap['title'] ?? 'Escena ${createdScenes.length + 1}')
+                .toString(),
+            aspectRatio: validRatio,
+            colSpan: validRatio == '21:9'
+                ? 2
+                : (((sMap['col_span'] as num?)?.toInt() ?? 1).clamp(1, 2)),
+            durationSec: ((sMap['duration_sec'] as num?)?.toDouble() ?? 5.0)
+                .clamp(1.0, 30.0),
+            shotType: StoryConstants.shotTypes.contains(shot)
+                ? shot
+                : 'Plano Medio (PM)',
+            cameraMove:
+                StoryConstants.cameraMoves.contains(cam) ? cam : 'Fijo',
+            lens: (sMap['lens'] ?? '35mm').toString(),
+            transition: StoryConstants.transitions.contains(trans)
+                ? trans
+                : 'Corte directo',
+            locationId:
+                (locRaw != null && validLocIds.contains(locRaw)) ? locRaw : null,
+            characterIds: charIds,
+            propIds: propIds,
+            contextText: (sMap['context_text'] ?? '').toString(),
+            narrativeScript: (sMap['narrative_script'] ?? '').toString(),
+            dialogueText: (sMap['dialogue_text'] ?? '').toString(),
+            continuityNote: (sMap['continuity_note'] ?? '').toString(),
+            imagePromptNotes: (sMap['image_prompt_notes'] ?? '').toString(),
+            videoMotionNotes: (sMap['video_motion_notes'] ?? '').toString(),
+            actId: act.id,
+            beatId: (beatRaw != null && act.beats.any((b) => b.id == beatRaw))
+                ? beatRaw
+                : (act.beats.isNotEmpty ? act.beats.first.id : null),
+          );
+          createdScenes.add(scene);
+          actScenesCount++;
+          lastSceneBridge =
+              'Última escena (${act.shortLabel}): "${scene.title}" — ${scene.contextText} (${scene.shotType}, ${scene.cameraMove}).';
+        }
+
+        _log(
+          stage: stage,
+          agentLabel: 'Agente 4 · Director Storyboard',
+          modelUsed: model,
+          message:
+              '${act.shortLabel}: diseñó $actScenesCount viñetas enlazadas con continuidad.',
+          usage: res.usage,
+          contextSnapshot: userPrompt,
+        );
+      }
+
+      _statuses[stage] = gemini.config.pauseBetweenSteps
+          ? AgentStepStatus.waitingApproval
+          : AgentStepStatus.completed;
+      _statuses[AgentStageId.screenwriter] = AgentStepStatus.completed;
+      _currentActivity =
+          'Agente 4 creó ${createdScenes.length} escenas listas en el Storyboard.';
+      return createdScenes;
+    } catch (e) {
+      _statuses[stage] = AgentStepStatus.error;
+      _currentActivity = 'Error en Agente 4 (Director Storyboard): $e';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 4 · Director Storyboard',
+        modelUsed: model,
+        message: e.toString(),
+        isError: true,
+      );
+      rethrow;
+    } finally {
+      _isBatchRunning = false;
+      _cancelRequested = false;
+      notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AGENT 5: KEYFRAME ARTIST (MULTIMODAL IMAGE GEN + TURNAROUND 360° REFS)
+  // ---------------------------------------------------------------------------
+  Future<GeminiImageResult> generateSceneKeyframe({
+    required StoryboardProject project,
+    required StoryEpisode episode,
+    required StoryScene scene,
+    StoryScene? previousScene,
+  }) async {
+    const stage = AgentStageId.keyframeArtist;
+    final model = gemini.config.imageModel;
+    final wasBatch = _isBatchRunning;
+    _statuses[stage] = AgentStepStatus.running;
+    _currentActivity =
+        'Agente 5 (Artista Keyframes) generando imagen para Escena #${(scene.position + 1).toString().padLeft(2, '0')}...';
+    notifyListeners();
+
+    // Build filtered multimodal references: Turnaround Sheets 360° + Location ref!
+    final refs = <GeminiReferenceImage>[];
+    for (final cid in scene.characterIds) {
+      final ch = project.findCharacter(cid);
+      if (ch != null &&
+          ch.referenceImageUrl != null &&
+          ch.referenceImageUrl!.isNotEmpty) {
+        refs.add(
+          GeminiReferenceImage(
+            label: 'Hoja de Personaje / Turnaround 360° de ${ch.name}',
+            imageUrl: ch.referenceImageUrl!,
+          ),
+        );
+      }
+    }
+    final loc = project.findLocation(scene.locationId);
+    if (loc != null &&
+        loc.referenceImageUrl != null &&
+        loc.referenceImageUrl!.isNotEmpty) {
+      refs.add(
+        GeminiReferenceImage(
+          label: 'Escenario fijo: ${loc.name}',
+          imageUrl: loc.referenceImageUrl!,
+        ),
+      );
+    }
+
+    final prompt = AiPromptAssistant.buildMasterPrompt(
+      project: project,
+      episode: episode,
+      scene: scene,
+      previousScene: previousScene,
+      format: AiPromptFormat.imageKeyframe,
+    );
+
+    final conciseImagePrompt = '''
+Genera UN SOLO FOTOGRÁMA (Keyframe cinematográfico limpio, sin texto ni viñetas divididas ni subtítulos) en relación de aspecto ${scene.aspectRatio}.
+Respeta estrictamente las imágenes de referencia adjuntas (rostro, ropa, proporciones y estilo de la Hoja de Personaje / Turnaround 360°).
+
+$prompt
+''';
+
+    try {
+      final imgRes = await gemini.generateKeyframeImage(
+        model: model,
+        prompt: conciseImagePrompt,
+        aspectRatio: scene.aspectRatio,
+        referenceImages: refs,
+      );
+
+      if (!wasBatch) {
+        _statuses[stage] = AgentStepStatus.completed;
+        _statuses[AgentStageId.storyboardDirector] = AgentStepStatus.completed;
+        _currentActivity =
+            'Keyframe generado para Escena #${(scene.position + 1).toString().padLeft(2, '0')} (${refs.length} refs visuales usadas).';
+      }
+
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 5 · Artista Keyframes',
+        modelUsed: model,
+        message:
+            'Escena #${(scene.position + 1).toString().padLeft(2, '0')} ("${scene.title}") generada usando ${refs.length} ref(s) de Turnaround/Escenario.',
+        usage: imgRes.usage,
+        contextSnapshot: conciseImagePrompt,
+      );
+      return imgRes;
+    } catch (e) {
+      _statuses[stage] = AgentStepStatus.error;
+      _currentActivity =
+          'Error en Agente 5 (Escena #${(scene.position + 1).toString().padLeft(2, '0')}): $e';
+      _log(
+        stage: stage,
+        agentLabel: 'Agente 5 · Artista Keyframes',
+        modelUsed: model,
+        message: e.toString(),
+        contextSnapshot: conciseImagePrompt,
+        isError: true,
+      );
+      rethrow;
+    }
+  }
+
+  Future<int> runKeyframeBatch({
+    required StoryboardProject project,
+    required StoryEpisode episode,
+    required List<StoryScene> scenesToGenerate,
+    required Future<void> Function(StoryScene scene, GeminiImageResult result)
+        onImageReady,
+  }) async {
+    if (scenesToGenerate.isEmpty) return 0;
+    const stage = AgentStageId.keyframeArtist;
+    _isBatchRunning = true;
+    _cancelRequested = false;
+    _imageProgressDone = 0;
+    _imageProgressTotal = scenesToGenerate.length;
+    _statuses[stage] = AgentStepStatus.running;
+    notifyListeners();
+
+    int successCount = 0;
+    final ordered = List<StoryScene>.from(episode.scenes)
+      ..sort((a, b) => a.position.compareTo(b.position));
+
+    try {
+      for (final scene in scenesToGenerate) {
+        if (_cancelRequested) break;
+        final idx = ordered.indexWhere((s) => s.id == scene.id);
+        final prev = idx > 0 ? ordered[idx - 1] : null;
+        final res = await generateSceneKeyframe(
+          project: project,
+          episode: episode,
+          scene: scene,
+          previousScene: prev,
+        );
+        await onImageReady(scene, res);
+        successCount++;
+        _imageProgressDone = successCount;
+        notifyListeners();
+      }
+      _statuses[stage] = AgentStepStatus.completed;
+      _currentActivity = _cancelRequested
+          ? 'Lote detenido por el usuario ($successCount/$_imageProgressTotal imágenes generadas).'
+          : 'Lote completado: $successCount keyframes generados.';
+      return successCount;
+    } finally {
+      _isBatchRunning = false;
+      _cancelRequested = false;
+      notifyListeners();
+    }
+  }
+}

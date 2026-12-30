@@ -114,16 +114,72 @@ class StoryboardBoardView extends StatelessWidget {
           ),
         ),
 
-        // Subtle instruction strip
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
-          child: Text(
-            'Arrastra cualquier escena desde ⋮⋮ sobre otra viñeta para cambiarla de lugar (se renumeran automáticamente). Usa el selector de proporción y "2 Cols" para mezclar viñetas rectangulares y cuadradas.',
-            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        // Act Filter Strip (when episode has 5-Act / episodic structure)
+        if (ep.acts.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Text(
+                    'Filtrar por Acto:',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Todos', style: TextStyle(fontSize: 11.5)),
+                    selected: controller.filterActId == null,
+                    onSelected: (_) {
+                      if (controller.filterActId != null) {
+                        controller.setFilterAct(controller.filterActId);
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  ...ep.acts.map((act) {
+                    final active = controller.filterActId == act.id;
+                    final accent = parseHexColor(act.colorHex);
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: CircleAvatar(
+                          radius: 5,
+                          backgroundColor: accent,
+                        ),
+                        label: Text(act.shortLabel,
+                            style: const TextStyle(fontSize: 11.5)),
+                        selected: active,
+                        onSelected: (_) => controller.setFilterAct(act.id),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          )
+        else
+          // Subtle instruction strip
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
+            child: Text(
+              'Arrastra cualquier escena desde ⋮⋮ sobre otra viñeta para cambiarla de lugar (se renumeran automáticamente). Usa el selector de proporción y "2 Cols" para mezclar viñetas rectangulares y cuadradas.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
           ),
-        ),
 
         // Main Responsive Mixed-Width Grid (supports 1-col & 2-col wide rectangular cards!)
         Expanded(
@@ -609,7 +665,7 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
             ),
           ),
 
-          // AI PIPELINE STATUS & TOOL STRIP
+          // AI PIPELINE STATUS, ACT & TOOL STRIP
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
             child: Wrap(
@@ -617,6 +673,29 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (widget.controller.activeEpisode.findAct(scene.actId)
+                    case final linkedAct?)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: parseHexColor(linkedAct.colorHex)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: parseHexColor(linkedAct.colorHex)
+                            .withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      linkedAct.shortLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: parseHexColor(linkedAct.colorHex),
+                      ),
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(

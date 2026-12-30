@@ -20,6 +20,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
   late TextEditingController _paletteCtrl;
   late TextEditingController _rulesCtrl;
   late TextEditingController _notesCtrl;
+  late TextEditingController _narrativeStyleCtrl;
+  late TextEditingController _targetDurCtrl;
   String? _loadedProjId;
   Timer? _globalDebounceTimer;
   bool _hasPendingGlobalEdits = false;
@@ -31,6 +33,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _paletteCtrl = TextEditingController();
     _rulesCtrl = TextEditingController();
     _notesCtrl = TextEditingController();
+    _narrativeStyleCtrl = TextEditingController();
+    _targetDurCtrl = TextEditingController();
     _syncFromProject();
   }
 
@@ -45,6 +49,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _paletteCtrl.text = p.colorPalette;
     _rulesCtrl.text = p.globalConsistencyRules;
     _notesCtrl.text = p.directorNotes;
+    _narrativeStyleCtrl.text = p.narrativeStyleGuide;
+    _targetDurCtrl.text = p.targetEpisodeDurationSec.round().toString();
   }
 
   void _scheduleGlobalSync() {
@@ -63,12 +69,17 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _hasPendingGlobalEdits = false;
     final proj = widget.controller.activeProject;
     if (_loadedProjId != null && proj.id != _loadedProjId) return;
+    final parsedDur = double.tryParse(_targetDurCtrl.text.trim());
     widget.controller.updateActiveProject(
       proj.copyWith(
         visualStyle: _styleCtrl.text,
         colorPalette: _paletteCtrl.text,
         globalConsistencyRules: _rulesCtrl.text,
         directorNotes: _notesCtrl.text,
+        narrativeStyleGuide: _narrativeStyleCtrl.text,
+        targetEpisodeDurationSec: (parsedDur != null && parsedDur >= 15)
+            ? parsedDur
+            : proj.targetEpisodeDurationSec,
       ),
       immediateSave: immediateSave,
     );
@@ -81,6 +92,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     _paletteCtrl.dispose();
     _rulesCtrl.dispose();
     _notesCtrl.dispose();
+    _narrativeStyleCtrl.dispose();
+    _targetDurCtrl.dispose();
     super.dispose();
   }
 
@@ -700,6 +713,115 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                         maxLines: 3,
                         decoration: const InputDecoration(
                           labelText: 'Notas generales de dirección, ritmo y sonido',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => _scheduleGlobalSync(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // EPISODIC NARRATIVE STYLE GUIDE (5-ACT TEMPLATE + GEMINI AGENTS MOLD)
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_stories_outlined, color: cs.primary),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Estilo Narrativo Episódico (Molde para Guión y Agentes Gemini)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 15),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Define la estructura de actos por defecto (ej. 5 Actos televisivos con cliffhangers menores), el tono y la duración meta para que cada episodio nuevo y el Agente Guionista sigan tu molde.',
+                        style: TextStyle(
+                            fontSize: 12.5, color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 260,
+                            child: DropdownButtonFormField<int>(
+                              initialValue: [3, 4, 5].contains(proj.defaultActCount)
+                                  ? proj.defaultActCount
+                                  : 5,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Estructura de Actos por defecto',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 5,
+                                    child: Text(
+                                      '5 Actos (Episódico TV)',
+                                      overflow: TextOverflow.ellipsis,
+                                    )),
+                                DropdownMenuItem(
+                                    value: 4,
+                                    child: Text(
+                                      '4 Actos (Arco expandido)',
+                                      overflow: TextOverflow.ellipsis,
+                                    )),
+                                DropdownMenuItem(
+                                    value: 3,
+                                    child: Text(
+                                      '3 Actos (Clásica / Corto)',
+                                      overflow: TextOverflow.ellipsis,
+                                    )),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  widget.controller.updateActiveProject(
+                                    proj.copyWith(defaultActCount: v),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: 190,
+                            child: TextField(
+                              controller: _targetDurCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Duración meta / episodio (s)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              onChanged: (_) => _scheduleGlobalSync(),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _narrativeStyleCtrl,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Reglas narrativas, tono, ritmo y uso de cliffhangers',
+                          hintText:
+                              'Ej. Comedia absurda ágil, Acto I presenta la regla, Actos II-IV escalan con giros breves, Acto V cierra con ironía y gancho...',
                           border: OutlineInputBorder(),
                         ),
                         onChanged: (_) => _scheduleGlobalSync(),

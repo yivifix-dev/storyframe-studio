@@ -3,22 +3,28 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/agent_models.dart';
 import '../models/storyboard_models.dart';
+import '../services/agent_orchestrator.dart';
 import '../services/audio_service.dart';
+import '../services/gemini_service.dart';
 import '../services/seed_data.dart';
 import '../services/supabase_sync_service.dart';
 
-enum StudioTab { board, sheet, scriptAi, bible, timeline }
+enum StudioTab { board, sheet, script, agents, scriptAi, bible, timeline }
 
 class StudioController extends ChangeNotifier {
   final SupabaseSyncService syncService = SupabaseSyncService();
   final StudioAudioService audioService = StudioAudioService();
+  final GeminiService geminiService = GeminiService();
+  late final AgentOrchestrator agents = AgentOrchestrator(geminiService);
   final Uuid _uuid = const Uuid();
 
   List<StoryboardProject> _projects = [];
   String? _activeProjectId;
   String? _activeEpisodeId;
   String? _filterCharacterId;
+  String? _filterActId;
   StudioTab _activeTab = StudioTab.board;
   bool _showRuleOfThirds = false;
   bool _showLeftSidebar = true;
@@ -41,9 +47,11 @@ class StudioController extends ChangeNotifier {
   bool get showSheetCaptions => _showSheetCaptions;
   bool get isLoading => _isLoading;
   String? get filterCharacterId => _filterCharacterId;
+  String? get filterActId => _filterActId;
   SyncStatusState get syncState => _syncState;
   String get syncMessage => _syncMessage;
   SupabaseConfig get supabaseConfig => syncService.config;
+  GeminiConfig get geminiConfig => geminiService.config;
 
   StoryboardProject get activeProject {
     if (_projects.isEmpty) {
@@ -60,11 +68,19 @@ class StudioController extends ChangeNotifier {
   StoryEpisode get activeEpisode {
     final proj = activeProject;
     if (proj.episodes.isEmpty) {
+      final epId = _uuid.v4();
       final ep = StoryEpisode(
-        id: _uuid.v4(),
+        id: epId,
         projectId: proj.id,
         episodeNumber: 1,
         title: 'Episodio 1',
+        acts: StoryAct.buildTemplate(
+          episodeId: epId,
+          projectId: proj.id,
+          nextId: _uuid.v4,
+          actCount: proj.defaultActCount,
+          totalDurationSec: proj.targetEpisodeDurationSec,
+        ),
       );
       _replaceProject(proj.copyWith(episodes: [ep]));
       _activeEpisodeId = ep.id;
@@ -77,12 +93,17 @@ class StudioController extends ChangeNotifier {
   }
 
   List<StoryScene> get visibleScenes {
-    final scenes = List<StoryScene>.from(activeEpisode.scenes)
+    var scenes = List<StoryScene>.from(activeEpisode.scenes)
       ..sort((a, b) => a.position.compareTo(b.position));
-    if (_filterCharacterId == null) return scenes;
-    return scenes
-        .where((s) => s.characterIds.contains(_filterCharacterId))
-        .toList();
+    if (_filterCharacterId != null) {
+      scenes = scenes
+          .where((s) => s.characterIds.contains(_filterCharacterId))
+          .toList();
+    }
+    if (_filterActId != null) {
+      scenes = scenes.where((s) => s.actId == _filterActId).toList();
+    }
+    return scenes;
   }
 
   StoryScene? getPreviousScene(StoryScene scene) {
@@ -97,7 +118,10 @@ class StudioController extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
-    await syncService.loadConfig();
+    await Future.wait([
+      syncService.loadConfig(),
+      geminiService.loadConfig(),
+    ]);
     final local = await syncService.loadLocalProjects();
 
     if (local.isNotEmpty) {
@@ -165,9 +189,15 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setFilterAct(String? actId) {
+    _filterActId = _filterActId == actId ? null : actId;
+    notifyListeners();
+  }
+
   void selectProject(String projectId) {
     _activeProjectId = projectId;
     _filterCharacterId = null;
+    _filterActId = null;
     final proj = activeProject;
     _activeEpisodeId =
         proj.episodes.isNotEmpty ? proj.episodes.first.id : null;
@@ -177,6 +207,7 @@ class StudioController extends ChangeNotifier {
   void selectEpisode(String episodeId) {
     _activeEpisodeId = episodeId;
     _filterCharacterId = null;
+    _filterActId = null;
     notifyListeners();
   }
 
@@ -194,6 +225,7 @@ class StudioController extends ChangeNotifier {
     _activeEpisodeId =
         created.episodes.isNotEmpty ? created.episodes.first.id : null;
     _filterCharacterId = null;
+    _filterActId = null;
     _persistAndSync(created);
   }
 
@@ -234,6 +266,13 @@ class StudioController extends ChangeNotifier {
                 .reduce((a, b) => a > b ? a : b) +
             1);
     final epId = _uuid.v4();
+    final acts = StoryAct.buildTemplate(
+      episodeId: epId,
+      projectId: proj.id,
+      nextId: _uuid.v4,
+      actCount: proj.defaultActCount,
+      totalDurationSec: proj.targetEpisodeDurationSec,
+    );
     final firstScene = StoryScene(
       id: _uuid.v4(),
       episodeId: epId,
@@ -245,6 +284,7 @@ class StudioController extends ChangeNotifier {
       locationId: proj.locations.isNotEmpty ? proj.locations.first.id : null,
       contextText: 'Describe visualmente cómo abre este episodio...',
       durationSec: 5.0,
+      actId: acts.isNotEmpty ? acts.first.id : null,
     );
     final ep = StoryEpisode(
       id: epId,
@@ -252,6 +292,7 @@ class StudioController extends ChangeNotifier {
       episodeNumber: nextNum,
       title: title.trim().isEmpty ? 'Episodio $nextNum' : title.trim(),
       synopsis: synopsis.trim(),
+      acts: acts,
       scenes: [firstScene],
     );
     final updated = proj.copyWith(episodes: [...proj.episodes, ep]);
@@ -729,6 +770,348 @@ class StudioController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // SCRIPT WORKSPACE: ACTS, ESCALETA (BEATS) & BRIDGE TO STORYBOARD
+  // ---------------------------------------------------------------------------
+  void applyActTemplate(int actCount, {bool replaceExisting = true}) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    if (!replaceExisting && ep.acts.isNotEmpty) return;
+    final generated = StoryAct.buildTemplate(
+      episodeId: ep.id,
+      projectId: proj.id,
+      nextId: _uuid.v4,
+      actCount: actCount,
+      totalDurationSec: proj.targetEpisodeDurationSec,
+    );
+    updateActiveEpisode(ep.copyWith(acts: generated));
+  }
+
+  StoryAct addAct({String? title}) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final nextNum = ep.acts.length + 1;
+    final created = StoryAct(
+      id: _uuid.v4(),
+      episodeId: ep.id,
+      projectId: proj.id,
+      actNumber: nextNum,
+      title: (title != null && title.trim().isNotEmpty)
+          ? title.trim()
+          : 'Acto ${StoryConstants.romanNumeral(nextNum)}',
+      dramaticFunction: 'Bloque dramático del episodio',
+      targetDurationSec: 24.0,
+      colorHex: StoryConstants
+          .actPaletteHexes[(nextNum - 1) % StoryConstants.actPaletteHexes.length],
+    );
+    updateActiveEpisode(ep.copyWith(acts: [...ep.acts, created]));
+    return created;
+  }
+
+  void updateAct(StoryAct updated, {bool immediateSave = true}) {
+    final ep = activeEpisode;
+    final nextActs =
+        ep.acts.map((a) => a.id == updated.id ? updated : a).toList();
+    updateActiveEpisode(
+      ep.copyWith(acts: nextActs),
+      immediateSave: immediateSave,
+    );
+  }
+
+  void deleteAct(String actId) {
+    final ep = activeEpisode;
+    final remaining = ep.acts.where((a) => a.id != actId).toList();
+    final renumbered = <StoryAct>[];
+    for (int i = 0; i < remaining.length; i++) {
+      renumbered.add(remaining[i].copyWith(actNumber: i + 1));
+    }
+    final nextScenes = ep.scenes
+        .map((s) => s.actId == actId ? s.copyWith(clearAct: true, clearBeat: true) : s)
+        .toList();
+    if (_filterActId == actId) _filterActId = null;
+    updateActiveEpisode(ep.copyWith(acts: renumbered, scenes: nextScenes));
+  }
+
+  StoryBeat addBeat(
+    String actId, {
+    String title = '',
+    String actionSummary = '',
+  }) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final act = ep.findAct(actId);
+    if (act == null) {
+      throw StateError('Acto no encontrado');
+    }
+    final nextPos = act.beats.length;
+    final created = StoryBeat(
+      id: _uuid.v4(),
+      actId: act.id,
+      episodeId: ep.id,
+      projectId: proj.id,
+      position: nextPos,
+      title: title.trim().isEmpty ? 'Beat ${act.actNumber}.${nextPos + 1}' : title.trim(),
+      actionSummary: actionSummary,
+      estimatedDurationSec: 8.0,
+      aiComplexity: act.aiComplexity,
+      locationId: proj.locations.isNotEmpty ? proj.locations.first.id : null,
+    );
+    updateAct(act.copyWith(beats: [...act.beats, created]));
+    return created;
+  }
+
+  void updateBeat(StoryBeat updated, {bool immediateSave = true}) {
+    final ep = activeEpisode;
+    final nextActs = ep.acts.map((act) {
+      if (act.id != updated.actId) return act;
+      final nextBeats =
+          act.beats.map((b) => b.id == updated.id ? updated : b).toList();
+      return act.copyWith(beats: nextBeats);
+    }).toList();
+    updateActiveEpisode(
+      ep.copyWith(acts: nextActs),
+      immediateSave: immediateSave,
+    );
+  }
+
+  void deleteBeat(String actId, String beatId) {
+    final ep = activeEpisode;
+    final nextActs = ep.acts.map((act) {
+      if (act.id != actId) return act;
+      final remaining = act.beats.where((b) => b.id != beatId).toList();
+      final renumbered = <StoryBeat>[];
+      for (int i = 0; i < remaining.length; i++) {
+        renumbered.add(remaining[i].copyWith(position: i));
+      }
+      return act.copyWith(beats: renumbered);
+    }).toList();
+    final nextScenes = ep.scenes
+        .map((s) => s.beatId == beatId ? s.copyWith(clearBeat: true) : s)
+        .toList();
+    updateActiveEpisode(ep.copyWith(acts: nextActs, scenes: nextScenes));
+  }
+
+  void moveBeat({
+    required String fromActId,
+    required String beatId,
+    required String toActId,
+    int? toIndex,
+  }) {
+    final ep = activeEpisode;
+    final fromAct = ep.findAct(fromActId);
+    final toAct = ep.findAct(toActId);
+    if (fromAct == null || toAct == null) return;
+
+    final beatIdx = fromAct.beats.indexWhere((b) => b.id == beatId);
+    if (beatIdx < 0) return;
+    final moving = fromAct.beats[beatIdx];
+
+    List<StoryBeat> renumberBeats(List<StoryBeat> list, String targetActId) {
+      return [
+        for (int i = 0; i < list.length; i++)
+          list[i].copyWith(actId: targetActId, position: i),
+      ];
+    }
+
+    final nextActs = ep.acts.map((act) {
+      if (fromActId == toActId && act.id == fromActId) {
+        final copy = List<StoryBeat>.from(act.beats);
+        final item = copy.removeAt(beatIdx);
+        final dest = (toIndex ?? copy.length).clamp(0, copy.length);
+        copy.insert(dest, item);
+        return act.copyWith(beats: renumberBeats(copy, act.id));
+      }
+      if (act.id == fromActId) {
+        final copy = act.beats.where((b) => b.id != beatId).toList();
+        return act.copyWith(beats: renumberBeats(copy, act.id));
+      }
+      if (act.id == toActId) {
+        final copy = List<StoryBeat>.from(act.beats);
+        final dest = (toIndex ?? copy.length).clamp(0, copy.length);
+        copy.insert(dest, moving.copyWith(actId: toActId));
+        return act.copyWith(beats: renumberBeats(copy, act.id));
+      }
+      return act;
+    }).toList();
+
+    final nextScenes = ep.scenes
+        .map((s) => s.beatId == beatId ? s.copyWith(actId: toActId) : s)
+        .toList();
+    updateActiveEpisode(ep.copyWith(acts: nextActs, scenes: nextScenes));
+  }
+
+  /// Creates a Storyboard scene pre-populated and linked to a specific Act & Beat.
+  StoryScene createSceneFromBeat(StoryAct act, StoryBeat beat) {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final created = StoryScene(
+      id: _uuid.v4(),
+      episodeId: ep.id,
+      projectId: proj.id,
+      position: ep.scenes.length,
+      title: beat.title.isNotEmpty ? beat.title : '${act.shortLabel} · Escena',
+      aspectRatio: proj.defaultAspectRatio,
+      colSpan: proj.defaultAspectRatio == '21:9' ? 2 : 1,
+      contextText: beat.actionSummary.isNotEmpty
+          ? beat.actionSummary
+          : beat.narrativeProse,
+      narrativeScript: beat.narrativeProse.isNotEmpty
+          ? beat.narrativeProse
+          : beat.actionSummary,
+      dialogueText: beat.dialogueText,
+      continuityNote: beat.twistOrEmotion.isNotEmpty
+          ? 'Emoción/giro del beat: ${beat.twistOrEmotion}'
+          : '',
+      durationSec: beat.estimatedDurationSec.clamp(2.0, 20.0),
+      locationId: beat.locationId ??
+          (proj.locations.isNotEmpty ? proj.locations.first.id : null),
+      characterIds: List<String>.from(beat.characterIds),
+      propIds: List<String>.from(beat.propIds),
+      actId: act.id,
+      beatId: beat.id,
+    );
+    updateActiveEpisode(
+      ep.copyWith(scenes: _renumberScenes([...ep.scenes, created])),
+    );
+    return created;
+  }
+
+  /// Converts all beats that do not yet have any linked Storyboard scene.
+  int generateMissingScenesFromBeats() {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final linkedBeatIds = ep.scenes
+        .map((s) => s.beatId)
+        .whereType<String>()
+        .toSet();
+    final added = <StoryScene>[];
+    final sortedActs = List<StoryAct>.from(ep.acts)
+      ..sort((a, b) => a.actNumber.compareTo(b.actNumber));
+
+    for (final act in sortedActs) {
+      final sortedBeats = List<StoryBeat>.from(act.beats)
+        ..sort((a, b) => a.position.compareTo(b.position));
+      for (final beat in sortedBeats) {
+        if (linkedBeatIds.contains(beat.id)) continue;
+        added.add(
+          StoryScene(
+            id: _uuid.v4(),
+            episodeId: ep.id,
+            projectId: proj.id,
+            position: ep.scenes.length + added.length,
+            title: beat.title.isNotEmpty ? beat.title : '${act.shortLabel} · Escena',
+            aspectRatio: proj.defaultAspectRatio,
+            colSpan: proj.defaultAspectRatio == '21:9' ? 2 : 1,
+            contextText: beat.actionSummary.isNotEmpty
+                ? beat.actionSummary
+                : beat.narrativeProse,
+            narrativeScript: beat.narrativeProse.isNotEmpty
+                ? beat.narrativeProse
+                : beat.actionSummary,
+            dialogueText: beat.dialogueText,
+            continuityNote: beat.twistOrEmotion.isNotEmpty
+                ? 'Emoción/giro del beat: ${beat.twistOrEmotion}'
+                : '',
+            durationSec: beat.estimatedDurationSec.clamp(2.0, 20.0),
+            locationId: beat.locationId ??
+                (proj.locations.isNotEmpty ? proj.locations.first.id : null),
+            characterIds: List<String>.from(beat.characterIds),
+            propIds: List<String>.from(beat.propIds),
+            actId: act.id,
+            beatId: beat.id,
+          ),
+        );
+      }
+    }
+
+    if (added.isNotEmpty) {
+      updateActiveEpisode(
+        ep.copyWith(scenes: _renumberScenes([...ep.scenes, ...added])),
+      );
+    }
+    return added.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // GEMINI API CONFIG & AGENT RESULT APPLICATORS
+  // ---------------------------------------------------------------------------
+  Future<void> updateGeminiConfig(GeminiConfig nextConfig) async {
+    await geminiService.saveConfig(nextConfig);
+    notifyListeners();
+  }
+
+  void applyAgentScreenplay({
+    required List<StoryAct> generatedActs,
+    String? continuitySummary,
+    String? episodeTitle,
+    String? episodeIdeaNotes,
+    StoryAct? replacedSingleAct,
+  }) {
+    final ep = activeEpisode;
+    List<StoryAct> finalActs;
+    if (replacedSingleAct != null && generatedActs.isNotEmpty) {
+      final replacement = generatedActs.first;
+      finalActs = ep.acts
+          .map((a) => a.id == replacedSingleAct.id ? replacement : a)
+          .toList();
+    } else {
+      finalActs = generatedActs;
+    }
+
+    updateActiveEpisode(
+      ep.copyWith(
+        title: (episodeTitle != null && episodeTitle.trim().isNotEmpty)
+            ? episodeTitle.trim()
+            : ep.title,
+        episodeIdeaNotes: episodeIdeaNotes ?? ep.episodeIdeaNotes,
+        continuitySummary:
+            (continuitySummary != null && continuitySummary.trim().isNotEmpty)
+                ? continuitySummary.trim()
+                : ep.continuitySummary,
+        acts: finalActs,
+      ),
+    );
+  }
+
+  void applyAgentStoryboardScenes(
+    List<StoryScene> generatedScenes, {
+    bool replaceExisting = false,
+    String? replaceActId,
+  }) {
+    final ep = activeEpisode;
+    List<StoryScene> next;
+    if (replaceExisting) {
+      next = generatedScenes;
+    } else if (replaceActId != null) {
+      next = [
+        ...ep.scenes.where((s) => s.actId != replaceActId),
+        ...generatedScenes,
+      ];
+    } else {
+      next = [...ep.scenes, ...generatedScenes];
+    }
+    updateActiveEpisode(ep.copyWith(scenes: _renumberScenes(next)));
+  }
+
+  Future<void> generateSceneKeyframeWithGemini(String sceneId) async {
+    final proj = activeProject;
+    final ep = activeEpisode;
+    final scene = ep.scenes.firstWhere((s) => s.id == sceneId);
+    final prev = getPreviousScene(scene);
+    final imgRes = await agents.generateSceneKeyframe(
+      project: proj,
+      episode: ep,
+      scene: scene,
+      previousScene: prev,
+    );
+    await setSceneImageBytes(
+      scene.id,
+      imgRes.bytes,
+      extension: imgRes.extension,
+      contentType: imgRes.mimeType,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // CLOUD SYNC ACTIONS
   // ---------------------------------------------------------------------------
   Future<void> updateSupabaseConfig(SupabaseConfig nextConfig) async {
@@ -866,6 +1249,7 @@ class StudioController extends ChangeNotifier {
     _localSaveTimer?.cancel();
     _autoSyncTimer?.cancel();
     _recordingTickTimer?.cancel();
+    agents.dispose();
     audioService.dispose();
     super.dispose();
   }
