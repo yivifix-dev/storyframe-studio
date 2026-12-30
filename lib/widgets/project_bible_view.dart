@@ -82,138 +82,331 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
             widget.controller.activeProject.characters.length %
                 StoryConstants.paletteHexes.length];
 
+    // Turnaround / Character Sheet state inside the creation/edit modal
+    String? existingSheetUrl = existing?.referenceImageUrl;
+    Uint8List? pendingSheetBytes;
+    String pendingSheetExt = 'png';
+    String pendingSheetMime = 'image/png';
+    bool removedExistingSheet = false;
+
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(
-              existing == null ? 'Nuevo Personaje' : 'Editar ${existing.name}'),
-          content: SingleChildScrollView(
-            child: SizedBox(
-              width: 480,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nombre del personaje',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: roleCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Rol',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
+        builder: (ctx, setLocal) {
+          final cs = Theme.of(ctx).colorScheme;
+          final hasSheet = pendingSheetBytes != null ||
+              (!removedExistingSheet &&
+                  existingSheetUrl != null &&
+                  existingSheetUrl.isNotEmpty);
+
+          Future<void> pickTurnaroundSheet() async {
+            final files = await FilePicker.pickFiles(type: FileType.image);
+            if (files.isEmpty) return;
+            final f = files.first;
+            final bytes = await f.xFile.readAsBytes();
+            if (bytes.isEmpty) return;
+            final ext = (f.extension ?? 'png').toLowerCase();
+            final mime = ext == 'jpg' || ext == 'jpeg'
+                ? 'image/jpeg'
+                : (ext == 'webp' ? 'image/webp' : 'image/png');
+            setLocal(() {
+              pendingSheetBytes = bytes;
+              pendingSheetExt = ext;
+              pendingSheetMime = mime;
+              removedExistingSheet = false;
+            });
+          }
+
+          return AlertDialog(
+            title: Text(existing == null
+                ? 'Nuevo Personaje'
+                : 'Editar ${existing.name}'),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 540,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nombre del personaje',
+                        border: OutlineInputBorder(),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: tagCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Tag / Token IA',
-                            hintText: 'ej. @Elena_Ref',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: appCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText:
-                          'Apariencia física y vestuario invariable (Clave IA)',
-                      hintText:
-                          'Edad, rostro, peinado, cicatrices, ropa exacta, colores y accesorios que la IA nunca debe cambiar...',
-                      border: OutlineInputBorder(),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: persCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Personalidad / Expresiones',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text('Color identificador:',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: StoryConstants.paletteHexes.map((hex) {
-                      final active = hex == selectedColor;
-                      return GestureDetector(
-                        onTap: () => setLocal(() => selectedColor = hex),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: parseHexColor(hex),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: active ? Colors.black : Colors.transparent,
-                              width: 3,
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: roleCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Rol',
+                              border: OutlineInputBorder(),
                             ),
                           ),
                         ),
-                      );
-                    }).toList(),
-                  ),
-                ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: tagCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Tag / Token IA',
+                              hintText: 'ej. @Voly',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // CHARACTER SHEET / TURNAROUND SHEET (360° / MODEL SHEET)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cs.outlineVariant),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.accessibility_new_outlined,
+                                  size: 18, color: cs.primary),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Hoja de Personaje / Turnaround Sheet (360° · Model Sheet)',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Sube la hoja de giro (frontal, 3/4, perfil, espalda) o model sheet para mantener consistencia visual en tus generadores de imagen y video IA.',
+                            style: TextStyle(
+                                fontSize: 11.5, color: cs.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF3F3F1),
+                                  border: Border.all(color: cs.outlineVariant),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: pendingSheetBytes != null
+                                    ? Image.memory(
+                                        pendingSheetBytes!,
+                                        fit: BoxFit.contain,
+                                      )
+                                    : (!removedExistingSheet &&
+                                            existingSheetUrl != null &&
+                                            existingSheetUrl.isNotEmpty)
+                                        ? SceneVisualFrame(
+                                            imageUrl: existingSheetUrl,
+                                            sceneNumber: 1,
+                                            aspectCode: '16:9',
+                                            fit: BoxFit.contain,
+                                            backgroundColor:
+                                                const Color(0xFFF3F3F1),
+                                          )
+                                        : InkWell(
+                                            onTap: pickTurnaroundSheet,
+                                            child: Center(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .add_photo_alternate_outlined,
+                                                    size: 32,
+                                                    color: cs.primary,
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  const Text(
+                                                    'Haz clic para subir Turnaround / Character Sheet',
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Color(0xFF44403C),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  const Text(
+                                                    'PNG, JPG o WebP · Vista completa sin recortes',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Color(0xFF78716C),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              FilledButton.tonalIcon(
+                                key: const Key('btn_pick_turnaround_sheet'),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: pickTurnaroundSheet,
+                                icon: const Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 16),
+                                label: Text(
+                                  hasSheet
+                                      ? 'Cambiar Hoja de Personaje'
+                                      : 'Subir Turnaround / Character Sheet',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              if (hasSheet)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () => setLocal(() {
+                                    pendingSheetBytes = null;
+                                    removedExistingSheet = true;
+                                  }),
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 15, color: cs.error),
+                                  label: Text(
+                                    'Quitar imagen',
+                                    style: TextStyle(
+                                        fontSize: 12, color: cs.error),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: appCtrl,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Apariencia física y vestuario invariable (Clave IA)',
+                        hintText:
+                            'Edad, rostro, peinado, cicatrices, ropa exacta, colores y accesorios que la IA nunca debe cambiar...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: persCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Personalidad / Expresiones',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Color identificador:',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: StoryConstants.paletteHexes.map((hex) {
+                        final active = hex == selectedColor;
+                        return GestureDetector(
+                          onTap: () => setLocal(() => selectedColor = hex),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: parseHexColor(hex),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color:
+                                    active ? Colors.black : Colors.transparent,
+                                width: 3,
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (existing == null) {
-                  final created = widget.controller.addCharacter(
-                    name: nameCtrl.text,
-                    role: roleCtrl.text,
-                    appearancePrompt: appCtrl.text,
-                  );
-                  widget.controller.updateCharacter(created.copyWith(
-                    triggerTag: tagCtrl.text.trim(),
-                    personalityNotes: persCtrl.text,
-                    colorHex: selectedColor,
-                  ));
-                } else {
-                  widget.controller.updateCharacter(existing.copyWith(
-                    name: nameCtrl.text.trim().isEmpty
-                        ? existing.name
-                        : nameCtrl.text.trim(),
-                    role: roleCtrl.text,
-                    triggerTag: tagCtrl.text.trim(),
-                    appearancePrompt: appCtrl.text,
-                    personalityNotes: persCtrl.text,
-                    colorHex: selectedColor,
-                  ));
-                }
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  late String targetCharId;
+                  if (existing == null) {
+                    final created = widget.controller.addCharacter(
+                      name: nameCtrl.text,
+                      role: roleCtrl.text,
+                      appearancePrompt: appCtrl.text,
+                    );
+                    targetCharId = created.id;
+                    widget.controller.updateCharacter(created.copyWith(
+                      triggerTag: tagCtrl.text.trim(),
+                      personalityNotes: persCtrl.text,
+                      colorHex: selectedColor,
+                    ));
+                  } else {
+                    targetCharId = existing.id;
+                    widget.controller.updateCharacter(existing.copyWith(
+                      name: nameCtrl.text.trim().isEmpty
+                          ? existing.name
+                          : nameCtrl.text.trim(),
+                      role: roleCtrl.text,
+                      triggerTag: tagCtrl.text.trim(),
+                      appearancePrompt: appCtrl.text,
+                      personalityNotes: persCtrl.text,
+                      colorHex: selectedColor,
+                      clearReferenceImage:
+                          removedExistingSheet && pendingSheetBytes == null,
+                    ));
+                  }
+
+                  if (pendingSheetBytes != null) {
+                    await widget.controller.setCharacterRefImageBytes(
+                      targetCharId,
+                      pendingSheetBytes!,
+                      extension: pendingSheetExt,
+                      contentType: pendingSheetMime,
+                    );
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('Guardar'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -525,8 +718,10 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       .expand((e) => e.scenes)
                       .where((s) => s.characterIds.contains(c.id))
                       .length;
+                  final hasSheet = c.referenceImageUrl != null &&
+                      c.referenceImageUrl!.isNotEmpty;
                   return SizedBox(
-                    width: 340,
+                    width: 356,
                     child: Card(
                       margin: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
@@ -540,37 +735,22 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           children: [
                             Row(
                               children: [
-                                if (c.referenceImageUrl != null &&
-                                    c.referenceImageUrl!.isNotEmpty)
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: SizedBox(
-                                      width: 44,
-                                      height: 44,
-                                      child: SceneVisualFrame(
-                                        imageUrl: c.referenceImageUrl,
-                                        sceneNumber: 1,
-                                        aspectCode: '1:1',
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  CircleAvatar(
-                                    backgroundColor: color,
-                                    foregroundColor: Colors.white,
-                                    radius: 18,
-                                    child: Text(
-                                      c.name.isNotEmpty
-                                          ? c.name
-                                              .substring(
-                                                  0, c.name.length >= 2 ? 2 : 1)
-                                              .toUpperCase()
-                                          : '?',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12),
-                                    ),
+                                CircleAvatar(
+                                  backgroundColor: color,
+                                  foregroundColor: Colors.white,
+                                  radius: 18,
+                                  child: Text(
+                                    c.name.isNotEmpty
+                                        ? c.name
+                                            .substring(
+                                                0, c.name.length >= 2 ? 2 : 1)
+                                            .toUpperCase()
+                                        : '?',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12),
                                   ),
+                                ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
@@ -618,7 +798,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'Subir imagen de referencia IA',
+                                  tooltip:
+                                      'Subir Hoja de Personaje / Turnaround Sheet',
                                   onPressed: () => _uploadRefImage(
                                     (bytes,
                                             {extension = 'png',
@@ -648,6 +829,92 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                                 ),
                               ],
                             ),
+                            if (hasSheet) ...[
+                              const SizedBox(height: 10),
+                              InkWell(
+                                onTap: () => showReferenceLightbox(
+                                  context,
+                                  title:
+                                      'Turnaround / Character Sheet — ${c.name}',
+                                  subtitle:
+                                      '${c.role}${c.triggerTag.isNotEmpty ? " · ${c.triggerTag}" : ""}',
+                                  imageUrl: c.referenceImageUrl!,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: AspectRatio(
+                                    aspectRatio: 16 / 9,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        SceneVisualFrame(
+                                          imageUrl: c.referenceImageUrl,
+                                          sceneNumber: 1,
+                                          aspectCode: '16:9',
+                                          fit: BoxFit.contain,
+                                          backgroundColor:
+                                              const Color(0xFFF3F3F1),
+                                        ),
+                                        Positioned(
+                                          top: 6,
+                                          left: 6,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.7),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              'Turnaround / Model Sheet',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          bottom: 6,
+                                          right: 6,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.72),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.zoom_in,
+                                                    size: 13,
+                                                    color: Colors.white),
+                                                SizedBox(width: 3),
+                                                Text(
+                                                  'Ampliar',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 10),
                             Text(
                               c.appearancePrompt.isNotEmpty

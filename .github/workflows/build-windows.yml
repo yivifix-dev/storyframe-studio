@@ -55,16 +55,16 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: StoryFrame Studio v1.1.0 (Windows x64)
+          tag_name: v1.2.0
+          name: StoryFrame Studio v1.2.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.1.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.2.0 — Escritorio Windows (x64)
 
-            Novedades en v1.1.0:
-            - Nuevo espacio de trabajo **Lámina (Hoja)** para ver todos los recuadros juntos en una misma vista limpia con **círculos numerados en la esquina superior izquierda** de cada cuadro.
-            - Botón **Ocultar textos / Ver textos** para mostrar u ocultar las descripciones debajo de los cuadros al instante.
-            - Selector de densidad (3 a 6 cuadros por fila), vista por **Episodio** o **Todo el proyecto**, modo **Cuadros 16:9** o **Proporción real**, y reordenamiento por arrastrar y soltar.
+            Novedades en v1.2.0:
+            - **Hoja de Personaje / Turnaround Sheet (360° / Model Sheet)** directamente dentro del formulario **Nuevo Personaje / Editar Personaje**, con vista previa completa sin recorte (`16:9`) antes de guardar.
+            - Tarjetas de personajes y panel lateral con miniatura panorámica de la hoja de giro y **visor con zoom** para inspeccionar vistas frontal, 3/4, perfil y espalda.
+            - Integración automática en los prompts IA indicando que el personaje cuenta con Turnaround / Model Sheet adjunta.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

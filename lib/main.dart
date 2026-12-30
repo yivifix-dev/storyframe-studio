@@ -744,47 +744,82 @@ class StudioShell extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         ...proj.characters.map((c) => Container(
-              margin: const EdgeInsets.only(bottom: 6),
+              margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: cs.outlineVariant),
               ),
-              child: Row(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 13,
-                    backgroundColor: parseHexColor(c.colorHex),
-                    foregroundColor: Colors.white,
-                    child: Text(
-                      c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
-                      style: const TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 13,
+                        backgroundColor: parseHexColor(c.colorHex),
+                        foregroundColor: Colors.white,
+                        child: Text(
+                          c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(c.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5)),
+                            if (c.role.isNotEmpty)
+                              Text(c.role,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: cs.onSurfaceVariant)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(c.name,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 12.5)),
-                        if (c.role.isNotEmpty)
-                          Text(c.role,
-                              style: TextStyle(
-                                  fontSize: 11, color: cs.onSurfaceVariant)),
-                        if (c.appearancePrompt.isNotEmpty)
-                          Text(
-                            c.appearancePrompt,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11),
+                  if (c.referenceImageUrl != null &&
+                      c.referenceImageUrl!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    InkWell(
+                      onTap: () => showReferenceLightbox(
+                        context,
+                        title: 'Turnaround / Hoja de Personaje — ${c.name}',
+                        subtitle: c.role,
+                        imageUrl: c.referenceImageUrl!,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: SceneVisualFrame(
+                            imageUrl: c.referenceImageUrl,
+                            sceneNumber: 1,
+                            aspectCode: '16:9',
+                            fit: BoxFit.contain,
+                            backgroundColor: const Color(0xFFF3F3F1),
                           ),
-                      ],
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
+                  if (c.appearancePrompt.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      c.appearancePrompt,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
                 ],
               ),
             )),

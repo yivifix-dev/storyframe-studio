@@ -260,8 +260,10 @@ class AiPromptAssistant {
         buf.writeln('[SUJETOS / PERSONAJES CON APARIENCIA BLOQUEADA]');
         for (final c in chars) {
           final tag = c.triggerTag.isNotEmpty ? ' [${c.triggerTag}]' : '';
-          final refHint =
-              c.referenceImageUrl != null ? ' (Adjuntar imagen ref)' : '';
+          final refHint = c.referenceImageUrl != null &&
+                  c.referenceImageUrl!.isNotEmpty
+              ? ' (Turnaround / Character Sheet 360° adjunta — respetar proporciones, rostro y vestuario en todas las vistas)'
+              : '';
           buf.writeln(
               '- ${c.name}$tag$refHint: ${c.appearancePrompt.trim().isNotEmpty ? c.appearancePrompt.trim() : c.role}');
         }

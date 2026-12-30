@@ -21,6 +21,8 @@ class SceneVisualFrame extends StatelessWidget {
   final int sceneNumber;
   final String aspectCode;
   final bool showThirds;
+  final BoxFit fit;
+  final Color backgroundColor;
 
   const SceneVisualFrame({
     super.key,
@@ -28,6 +30,8 @@ class SceneVisualFrame extends StatelessWidget {
     required this.sceneNumber,
     required this.aspectCode,
     this.showThirds = false,
+    this.fit = BoxFit.cover,
+    this.backgroundColor = const Color(0xFFFAF9F5),
   });
 
   @override
@@ -41,7 +45,7 @@ class SceneVisualFrame extends StatelessWidget {
           final bytes = base64Decode(imageUrl!.substring(comma + 1));
           content = Image.memory(
             bytes,
-            fit: BoxFit.cover,
+            fit: fit,
             width: double.infinity,
             height: double.infinity,
             gaplessPlayback: true,
@@ -56,7 +60,7 @@ class SceneVisualFrame extends StatelessWidget {
         (imageUrl!.startsWith('http://') || imageUrl!.startsWith('https://'))) {
       content = Image.network(
         imageUrl!,
-        fit: BoxFit.cover,
+        fit: fit,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, _, _) => _emptyPlaceholder(),
@@ -72,7 +76,7 @@ class SceneVisualFrame extends StatelessWidget {
     }
 
     return Container(
-      color: const Color(0xFFFAF9F5),
+      color: backgroundColor,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -115,6 +119,92 @@ class SceneVisualFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Full-screen zoomable viewer for Character Turnaround / Model Sheets & References.
+Future<void> showReferenceLightbox(
+  BuildContext context, {
+  required String title,
+  required String imageUrl,
+  String? subtitle,
+}) async {
+  await showDialog(
+    context: context,
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      return Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 760),
+          child: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.accessibility_new_outlined, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 15),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (subtitle != null && subtitle.isNotEmpty)
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                  fontSize: 12, color: cs.onSurfaceVariant),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  color: const Color(0xFFF3F3F1),
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 5.0,
+                    child: Center(
+                      child: SceneVisualFrame(
+                        imageUrl: imageUrl,
+                        sceneNumber: 1,
+                        aspectCode: '16:9',
+                        fit: BoxFit.contain,
+                        backgroundColor: const Color(0xFFF3F3F1),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Usa la rueda del ratón o pellizca para hacer zoom y revisar cada vista del turnaround.',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _RuleOfThirdsPainter extends CustomPainter {

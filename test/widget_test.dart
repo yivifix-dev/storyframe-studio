@@ -109,5 +109,24 @@ void main() {
 
     expect(find.text('Ver textos'), findsOneWidget);
     expect(find.textContaining('1. Plano general panorámico'), findsNothing);
+
+    // Switch to Biblia del Proyecto and verify Turnaround Sheet uploader in Nuevo Personaje dialog
+    final bibleTab = find.text('Biblia del Proyecto');
+    await tester.ensureVisible(bibleTab);
+    await tester.pumpAndSettle();
+    await tester.tap(bibleTab);
+    await tester.pumpAndSettle();
+
+    final newCharBtn = find.text('Nuevo Personaje');
+    await tester.ensureVisible(newCharBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(newCharBtn);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Hoja de Personaje / Turnaround Sheet'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('btn_pick_turnaround_sheet')), findsOneWidget);
   });
 }
