@@ -29,6 +29,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
   late TextEditingController _narrativeCtrl;
   late TextEditingController _dialogueCtrl;
   late TextEditingController _continuityCtrl;
+  late TextEditingController _tempModCtrl;
   late TextEditingController _negativeCtrl;
   late TextEditingController _imageNotesCtrl;
   late TextEditingController _videoNotesCtrl;
@@ -57,6 +58,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     _narrativeCtrl = TextEditingController(text: s.narrativeScript);
     _dialogueCtrl = TextEditingController(text: s.dialogueText);
     _continuityCtrl = TextEditingController(text: s.continuityNote);
+    _tempModCtrl = TextEditingController(text: s.temporaryModifiers);
     _negativeCtrl = TextEditingController(text: s.negativePrompt);
     _imageNotesCtrl = TextEditingController(text: s.imagePromptNotes);
     _videoNotesCtrl = TextEditingController(text: s.videoMotionNotes);
@@ -73,6 +75,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
     _narrativeCtrl.dispose();
     _dialogueCtrl.dispose();
     _continuityCtrl.dispose();
+    _tempModCtrl.dispose();
     _negativeCtrl.dispose();
     _imageNotesCtrl.dispose();
     _videoNotesCtrl.dispose();
@@ -90,6 +93,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
       narrativeScript: _narrativeCtrl.text,
       dialogueText: _dialogueCtrl.text,
       continuityNote: _continuityCtrl.text,
+      temporaryModifiers: _tempModCtrl.text,
       negativePrompt: _negativeCtrl.text,
       imagePromptNotes: _imageNotesCtrl.text,
       videoMotionNotes: _videoNotesCtrl.text,
@@ -809,7 +813,7 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Personajes participantes (bloquea rostro y vestuario en Imagen y Video IA)',
+                  'Personajes participantes (parten de su Estado Base en la Biblia; añade abajo modificadores si la trama los altera)',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
@@ -839,6 +843,66 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                       },
                     );
                   }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('input_scene_temp_modifiers'),
+                  controller: _tempModCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Modificadores temporales de personajes en esta escena (opcional)',
+                    hintText:
+                        'Ej. Voly envejecido 60 años y con la ropa manchada de lodo (vacío = estado base normal)',
+                    prefixIcon: Icon(Icons.auto_fix_high_outlined, size: 18),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _scheduleTextSync(),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ...[
+                      'Sucio / manchado de lodo',
+                      'Envejecido temporalmente',
+                      'Disfraz / ropa temporal',
+                      'Golpe / chichón en la cabeza',
+                      'Efecto / poder temporal del episodio',
+                    ].map(
+                      (preset) => ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(preset, style: const TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          final cur = _tempModCtrl.text.trim();
+                          _tempModCtrl.text =
+                              cur.isEmpty ? preset : '$cur; $preset';
+                          _patchScene(
+                            (s) => s.copyWith(
+                              temporaryModifiers: _tempModCtrl.text,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    if (_tempModCtrl.text.trim().isNotEmpty)
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.restart_alt, size: 14),
+                        label: const Text(
+                          'Volver a estado base',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () {
+                          _tempModCtrl.clear();
+                          _patchScene(
+                            (s) => s.copyWith(temporaryModifiers: ''),
+                          );
+                        },
+                      ),
+                  ],
                 ),
                 if (proj.props.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -899,6 +963,43 @@ class _SceneScriptAiDialogState extends State<SceneScriptAiDialog> {
                         : prevScene.narrativeScript,
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
+                  if (prevScene.temporaryModifiers.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '✨ Estado temporal previo: ${prevScene.temporaryModifiers.trim()}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                        if (_tempModCtrl.text.trim() !=
+                            prevScene.temporaryModifiers.trim())
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(Icons.copy_all_outlined, size: 14),
+                            label: const Text(
+                              'Mantener en esta escena',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            onPressed: () {
+                              _tempModCtrl.text =
+                                  prevScene.temporaryModifiers.trim();
+                              _patchScene(
+                                (s) => s.copyWith(
+                                  temporaryModifiers: _tempModCtrl.text,
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

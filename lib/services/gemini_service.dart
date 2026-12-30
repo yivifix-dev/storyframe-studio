@@ -253,7 +253,10 @@ class GeminiService {
       if (attachedCount >= 3) break;
       final inline = await _resolveImageAsInlineData(ref.imageUrl);
       if (inline != null) {
-        parts.add({'text': 'IMAGEN DE REFERENCIA (${ref.label}): mantén fielmente este diseño, rostro, vestuario y estilo:'});
+        parts.add({
+          'text':
+              'IMAGEN DE REFERENCIA BASE (${ref.label}): representa el ESTADO BASE / IDENTIDAD CANÓNICA. Mantén reconocible su rostro, silueta, proporciones y estilo, pero aplica fielmente cualquier MODIFICADOR TEMPORAL indicado en la escena (ej. suciedad, envejecimiento, disfraz, heridas, clima o efectos):'
+        });
         parts.add({'inlineData': inline});
         attachedCount++;
       }
@@ -376,14 +379,18 @@ class GeminiService {
     }
 
     if (project.characters.isNotEmpty) {
-      b.writeln('PERSONAJES (ID | Nombre | Rol | Apariencia fija y personalidad):');
+      b.writeln(
+          'PERSONAJES — ESTADO BASE CANÓNICO (referencia neutra; puede adaptarse temporalmente si la trama exige suciedad, vejez, disfraz, golpes o efectos y volver a su estado base después):');
       for (final c in project.characters) {
         final tag = c.triggerTag.isNotEmpty ? ' [${c.triggerTag}]' : '';
         final pers = c.personalityNotes.trim().isNotEmpty
             ? ' · Personalidad/Lore: ${c.personalityNotes.trim()}'
             : '';
+        final mut = c.mutableTraitsHint.trim().isNotEmpty
+            ? ' · Adaptabilidad por trama: ${c.mutableTraitsHint.trim()}'
+            : '';
         b.writeln(
-          '- id="${c.id}" | ${c.name}$tag (${c.role}): ${c.appearancePrompt}$pers',
+          '- id="${c.id}" | ${c.name}$tag (${c.role}) · Estado base: ${c.appearancePrompt}$pers$mut',
         );
       }
     }

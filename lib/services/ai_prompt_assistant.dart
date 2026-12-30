@@ -215,7 +215,7 @@ class AiPromptAssistant {
       if (scene.negativePrompt.trim().isNotEmpty) scene.negativePrompt.trim(),
       if (project.globalConsistencyRules.trim().isEmpty &&
           scene.negativePrompt.trim().isEmpty)
-        'Mantener identidad facial, vestuario, proporciones e iluminación constantes. Sin texto, sin marcas de agua, sin morphing ni objetos no descritos.',
+        'Mantener la identidad base reconocible de cada personaje según su ficha/Turnaround, aplicando únicamente los modificadores temporales indicados en la escena (y volviendo al estado base si no hay modificadores). Sin texto, sin marcas de agua, sin morphing involuntario ni objetos no descritos.',
     ].join(' ');
 
     // -------------------------------------------------------------------------
@@ -257,16 +257,26 @@ class AiPromptAssistant {
       buf.writeln();
 
       if (chars.isNotEmpty) {
-        buf.writeln('[SUJETOS / PERSONAJES CON APARIENCIA BLOQUEADA]');
+        buf.writeln(
+            '[SUJETOS / PERSONAJES — ESTADO BASE CANÓNICO (ADAPTABLE POR TRAMA)]');
         for (final c in chars) {
           final tag = c.triggerTag.isNotEmpty ? ' [${c.triggerTag}]' : '';
           final refHint = c.referenceImageUrl != null &&
                   c.referenceImageUrl!.isNotEmpty
-              ? ' (Turnaround / Character Sheet 360° adjunta — respetar proporciones, rostro y vestuario en todas las vistas)'
+              ? ' (Turnaround / Character Sheet 360° como identidad base)'
+              : '';
+          final mutHint = c.mutableTraitsHint.trim().isNotEmpty
+              ? ' | Adaptabilidad: ${c.mutableTraitsHint.trim()}'
               : '';
           buf.writeln(
-              '- ${c.name}$tag$refHint: ${c.appearancePrompt.trim().isNotEmpty ? c.appearancePrompt.trim() : c.role}');
+              '- ${c.name}$tag$refHint: ${c.appearancePrompt.trim().isNotEmpty ? c.appearancePrompt.trim() : c.role}$mutHint');
         }
+        buf.writeln();
+      }
+
+      if (scene.temporaryModifiers.trim().isNotEmpty) {
+        buf.writeln('[MODIFICADORES TEMPORALES DE TRAMA EN ESTA ESCENA — APLICAR SOBRE EL ESTADO BASE]');
+        buf.writeln(scene.temporaryModifiers.trim());
         buf.writeln();
       }
 
@@ -304,7 +314,7 @@ class AiPromptAssistant {
       final payload = {
         'schema': 'storyframe.ai_video_agent_packet.v2',
         'agent_instructions':
-            'Actúa como director de continuidad audiovisual. Usa estrictamente los atributos bloqueados de project_bible y continuity_bridge sin inventar personajes, vestuario ni cambios de locación.',
+            'Actúa como director de continuidad audiovisual. Usa los atributos base de project_bible como identidad canónica (sin inventar personajes ajenos), pero aplica fielmente cualquier temporary_character_modifiers exigido por la trama de esta escena y regresa al estado base cuando no haya modificadores.',
         'project_bible': {
           'title': project.title,
           'visual_style': project.visualStyle,
@@ -340,6 +350,8 @@ class AiPromptAssistant {
           },
           if (continuityBridge.isNotEmpty)
             'continuity_bridge_from_previous': continuityBridge,
+          if (scene.temporaryModifiers.trim().isNotEmpty)
+            'temporary_character_modifiers': scene.temporaryModifiers.trim(),
           if (location != null)
             'locked_location': {
               'name': location.name,
@@ -354,7 +366,9 @@ class AiPromptAssistant {
                     'name': c.name,
                     if (c.triggerTag.isNotEmpty) 'trigger_tag': c.triggerTag,
                     'role': c.role,
-                    'invariable_appearance': c.appearancePrompt,
+                    'base_canonical_appearance': c.appearancePrompt,
+                    if (c.mutableTraitsHint.trim().isNotEmpty)
+                      'plot_adaptability_hint': c.mutableTraitsHint.trim(),
                     'has_reference_image': c.referenceImageUrl != null,
                   })
               .toList(),
@@ -440,7 +454,13 @@ class AiPromptAssistant {
       buf.writeln();
     }
 
-    buf.writeln('[ESTILO, ESCENARIO Y SUJETOS BLOQUEADOS (NO MUTAR)]');
+    if (scene.temporaryModifiers.trim().isNotEmpty) {
+      buf.writeln('[MODIFICADORES TEMPORALES DE TRAMA EN ESTA ESCENA]');
+      buf.writeln(scene.temporaryModifiers.trim());
+      buf.writeln();
+    }
+
+    buf.writeln('[ESTILO, ESCENARIO E IDENTIDAD BASE DE PERSONAJES]');
     if (project.visualStyle.trim().isNotEmpty) {
       buf.writeln('Estilo: ${project.visualStyle.trim()}');
     }
@@ -450,8 +470,11 @@ class AiPromptAssistant {
     }
     for (final c in chars) {
       final tag = c.triggerTag.isNotEmpty ? ' [${c.triggerTag}]' : '';
+      final mut = c.mutableTraitsHint.trim().isNotEmpty
+          ? ' (Adaptabilidad: ${c.mutableTraitsHint.trim()})'
+          : '';
       buf.writeln(
-          '- Personaje ${c.name}$tag: ${c.appearancePrompt.trim().isNotEmpty ? c.appearancePrompt.trim() : c.role}');
+          '- Personaje ${c.name}$tag [Base]: ${c.appearancePrompt.trim().isNotEmpty ? c.appearancePrompt.trim() : c.role}$mut');
     }
     for (final p in props) {
       buf.writeln('- Objeto ${p.name}: ${p.visualDescription.trim()}');
@@ -466,7 +489,7 @@ class AiPromptAssistant {
 
     buf.writeln('[GUARDRAILS ANTI-ALUCINACIÓN / ANTI-MORPHING]');
     buf.writeln(
-        '$guardrails Mantener coherencia temporal cuadro a cuadro, física realista y cero deformación de rostro/manos durante el movimiento.');
+        '$guardrails Mantener coherencia temporal cuadro a cuadro, física realista y cero deformación involuntaria de rostro/manos durante el movimiento.');
 
     return buf.toString().trim();
   }
@@ -481,7 +504,10 @@ class AiPromptAssistant {
       final prevSummary = previousScene.contextText.trim().isNotEmpty
           ? previousScene.contextText.trim()
           : previousScene.title;
-      parts.add('Viene directamente de Escena #$prevNum ("$prevSummary").');
+      final prevMod = previousScene.temporaryModifiers.trim().isNotEmpty
+          ? ' [Estado temporal previo: ${previousScene.temporaryModifiers.trim()}]'
+          : '';
+      parts.add('Viene directamente de Escena #$prevNum ("$prevSummary")$prevMod.');
     }
     if (scene.continuityNote.trim().isNotEmpty) {
       parts.add(scene.continuityNote.trim());

@@ -175,8 +175,9 @@ class StoryCharacter {
   final String name;
   final String role;
   final String triggerTag;
-  final String appearancePrompt;
+  final String appearancePrompt; // Estado base / apariencia canónica neutra
   final String personalityNotes;
+  final String mutableTraitsHint; // Adaptabilidad / variaciones temporales permitidas por trama
   final String colorHex;
   final String? referenceImageUrl;
   final int sortOrder;
@@ -189,6 +190,7 @@ class StoryCharacter {
     this.triggerTag = '',
     this.appearancePrompt = '',
     this.personalityNotes = '',
+    this.mutableTraitsHint = '',
     this.colorHex = '#2563EB',
     this.referenceImageUrl,
     this.sortOrder = 0,
@@ -200,6 +202,7 @@ class StoryCharacter {
     String? triggerTag,
     String? appearancePrompt,
     String? personalityNotes,
+    String? mutableTraitsHint,
     String? colorHex,
     String? referenceImageUrl,
     bool clearReferenceImage = false,
@@ -213,6 +216,7 @@ class StoryCharacter {
       triggerTag: triggerTag ?? this.triggerTag,
       appearancePrompt: appearancePrompt ?? this.appearancePrompt,
       personalityNotes: personalityNotes ?? this.personalityNotes,
+      mutableTraitsHint: mutableTraitsHint ?? this.mutableTraitsHint,
       colorHex: colorHex ?? this.colorHex,
       referenceImageUrl:
           clearReferenceImage ? null : (referenceImageUrl ?? this.referenceImageUrl),
@@ -228,6 +232,7 @@ class StoryCharacter {
         'trigger_tag': triggerTag,
         'appearance_prompt': appearancePrompt,
         'personality_notes': personalityNotes,
+        'mutable_traits_hint': mutableTraitsHint,
         'color_hex': colorHex,
         'reference_image_url': referenceImageUrl,
         'sort_order': sortOrder,
@@ -241,6 +246,7 @@ class StoryCharacter {
         triggerTag: (map['trigger_tag'] ?? '') as String,
         appearancePrompt: (map['appearance_prompt'] ?? '') as String,
         personalityNotes: (map['personality_notes'] ?? '') as String,
+        mutableTraitsHint: (map['mutable_traits_hint'] ?? '') as String,
         colorHex: (map['color_hex'] ?? '#2563EB') as String,
         referenceImageUrl: map['reference_image_url'] as String?,
         sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
@@ -454,6 +460,7 @@ class StoryScene {
   final String narrativeScript;
   final String dialogueText;
   final String continuityNote;
+  final String temporaryModifiers; // Cambios temporales de apariencia/estado por trama (suciedad, vejez, disfraz, golpes)
   final String negativePrompt;
   final String customAiPrompt;
   final String? locationId;
@@ -487,6 +494,7 @@ class StoryScene {
     this.narrativeScript = '',
     this.dialogueText = '',
     this.continuityNote = '',
+    this.temporaryModifiers = '',
     this.negativePrompt = '',
     this.customAiPrompt = '',
     this.locationId,
@@ -521,6 +529,7 @@ class StoryScene {
     String? narrativeScript,
     String? dialogueText,
     String? continuityNote,
+    String? temporaryModifiers,
     String? negativePrompt,
     String? customAiPrompt,
     String? locationId,
@@ -558,6 +567,7 @@ class StoryScene {
       narrativeScript: narrativeScript ?? this.narrativeScript,
       dialogueText: dialogueText ?? this.dialogueText,
       continuityNote: continuityNote ?? this.continuityNote,
+      temporaryModifiers: temporaryModifiers ?? this.temporaryModifiers,
       negativePrompt: negativePrompt ?? this.negativePrompt,
       customAiPrompt: customAiPrompt ?? this.customAiPrompt,
       locationId: clearLocation ? null : (locationId ?? this.locationId),
@@ -593,6 +603,7 @@ class StoryScene {
         'narrative_script': narrativeScript,
         'dialogue_text': dialogueText,
         'continuity_note': continuityNote,
+        'temporary_modifiers': temporaryModifiers,
         'negative_prompt': negativePrompt,
         'custom_ai_prompt': customAiPrompt,
         'location_id': locationId,
@@ -657,6 +668,7 @@ class StoryScene {
       narrativeScript: (map['narrative_script'] ?? '') as String,
       dialogueText: (map['dialogue_text'] ?? '') as String,
       continuityNote: (map['continuity_note'] ?? '') as String,
+      temporaryModifiers: (map['temporary_modifiers'] ?? '') as String,
       negativePrompt: (map['negative_prompt'] ?? '') as String,
       customAiPrompt: (map['custom_ai_prompt'] ?? '') as String,
       locationId: map['location_id'] as String?,
@@ -687,6 +699,7 @@ class StoryBeat {
   final String dialogueText; // Diálogos / Voz en off
   final String sfxNotes; // Sonido / Música / SFX
   final String twistOrEmotion; // Giro o emoción clave del beat
+  final String temporaryModifiers; // Variaciones temporales de personajes en este beat
   final double estimatedDurationSec;
   final String aiComplexity; // Montaje rápido | Normal | Hero Shot IA
   final String? locationId;
@@ -705,6 +718,7 @@ class StoryBeat {
     this.dialogueText = '',
     this.sfxNotes = '',
     this.twistOrEmotion = '',
+    this.temporaryModifiers = '',
     this.estimatedDurationSec = 8.0,
     this.aiComplexity = 'Normal',
     this.locationId,
@@ -721,6 +735,7 @@ class StoryBeat {
     String? dialogueText,
     String? sfxNotes,
     String? twistOrEmotion,
+    String? temporaryModifiers,
     double? estimatedDurationSec,
     String? aiComplexity,
     String? locationId,
@@ -740,6 +755,7 @@ class StoryBeat {
       dialogueText: dialogueText ?? this.dialogueText,
       sfxNotes: sfxNotes ?? this.sfxNotes,
       twistOrEmotion: twistOrEmotion ?? this.twistOrEmotion,
+      temporaryModifiers: temporaryModifiers ?? this.temporaryModifiers,
       estimatedDurationSec: estimatedDurationSec ?? this.estimatedDurationSec,
       aiComplexity: aiComplexity ?? this.aiComplexity,
       locationId: clearLocation ? null : (locationId ?? this.locationId),
@@ -760,6 +776,7 @@ class StoryBeat {
         'dialogue_text': dialogueText,
         'sfx_notes': sfxNotes,
         'twist_or_emotion': twistOrEmotion,
+        'temporary_modifiers': temporaryModifiers,
         'estimated_duration_sec': estimatedDurationSec,
         'ai_complexity': aiComplexity,
         'location_id': locationId,
@@ -785,6 +802,7 @@ class StoryBeat {
       dialogueText: (map['dialogue_text'] ?? '') as String,
       sfxNotes: (map['sfx_notes'] ?? '') as String,
       twistOrEmotion: (map['twist_or_emotion'] ?? '') as String,
+      temporaryModifiers: (map['temporary_modifiers'] ?? '') as String,
       estimatedDurationSec:
           (map['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0,
       aiComplexity: (map['ai_complexity'] ?? 'Normal') as String,

@@ -596,6 +596,7 @@ $ideaBlock
 $singleActInstruction
 
 Usa ÚNICAMENTE los character_ids y location_id exactos listados en la Biblia cuando corresponda.
+REGLA DE ESTADO BASE Y MODIFICADORES TEMPORALES: La ficha de cada personaje en la Biblia representa su ESTADO BASE / NEUTRO. Si un giro de la trama exige una variación pasajera (ej. envejecer, ensuciarse, usar disfraz, sufrir un golpe/chichón o efecto de poder temporal), regístrala explícitamente en "temporary_modifiers" del beat (y mantenla en los beats siguientes hasta que la trama lo devuelva a su estado base; si está normal, déjalo vacío "").
 Devuelve SOLO JSON válido con este esquema exacto:
 {
   "episode_title": "Título sugerido del episodio",
@@ -617,6 +618,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
           "dialogue_text": "PERSONAJE: Línea de diálogo o Voz en off",
           "sfx_notes": "Sonido ambiente, efectos o música",
           "twist_or_emotion": "Emoción o micro-giro del beat",
+          "temporary_modifiers": "Vacío '' si los personajes están en estado base, o cambio visual/físico temporal en este beat (ej. 'Voly manchado de lodo tras caer')",
           "estimated_duration_sec": 8,
           "ai_complexity": "Normal",
           "location_id": null,
@@ -632,7 +634,7 @@ Devuelve SOLO JSON válido con este esquema exacto:
       final res = await gemini.generateJson(
         model: model,
         systemInstruction:
-            'Eres un Guionista Jefe de series episódicas animadas y video IA. Escribes en español con ritmo visual cinematográfico, diálogos naturales y cero relleno. Respetas estrictamente la Biblia del Proyecto. Devuelve SOLO JSON.',
+            'Eres un Guionista Jefe de series episódicas animadas y video IA. Escribes en español con ritmo visual cinematográfico, diálogos naturales y cero relleno. Respetas la Biblia del Proyecto como referencia base y manejas variaciones temporales de personajes con coherencia. Devuelve SOLO JSON.',
         userPrompt: userPrompt,
         temperature: 0.72,
       );
@@ -672,6 +674,8 @@ Devuelve SOLO JSON válido con este esquema exacto:
               dialogueText: (bMap['dialogue_text'] ?? '').toString(),
               sfxNotes: (bMap['sfx_notes'] ?? '').toString(),
               twistOrEmotion: (bMap['twist_or_emotion'] ?? '').toString(),
+              temporaryModifiers:
+                  (bMap['temporary_modifiers'] ?? '').toString(),
               estimatedDurationSec:
                   ((bMap['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0)
                       .clamp(2.0, 60.0),
@@ -808,7 +812,8 @@ Devuelve SOLO JSON válido con este esquema exacto:
                     '  Escaleta: ${e.value.actionSummary}\n'
                     '  Narrativa: ${e.value.narrativeProse}\n'
                     '  Diálogo: ${e.value.dialogueText}\n'
-                    '  SFX: ${e.value.sfxNotes}')
+                    '  SFX: ${e.value.sfxNotes}'
+                    '${e.value.temporaryModifiers.trim().isNotEmpty ? "\n  Modificadores temporales de personajes: ${e.value.temporaryModifiers.trim()}" : ""}')
                 .join('\n');
 
         final userPrompt = '''
@@ -833,6 +838,7 @@ Reglas:
 - Usa camera_move de esta lista: ${StoryConstants.cameraMoves.join(', ')}.
 - Usa aspect_ratio de esta lista: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16 (predeterminado: ${project.defaultAspectRatio}).
 - Incluye "beat_id" exacto cuando la escena venga de un beat.
+- ESTADO BASE vs MODIFICADORES TEMPORALES: Usa la ficha de cada personaje como estado base. Si la trama o el beat introduce un cambio pasajero (suciedad, envejecimiento, disfraz, golpe/chichón, efecto/poder temporal), rellena "temporary_modifiers" y mantén esa continuidad en escenas siguientes hasta que el personaje vuelva a su estado base (entonces déjalo vacío "").
 
 Devuelve SOLO JSON válido:
 {
@@ -854,6 +860,7 @@ Devuelve SOLO JSON válido:
       "narrative_script": "INICIO -> DESARROLLO -> CIERRE del clip",
       "dialogue_text": "Diálogo o voz en off si aplica",
       "continuity_note": "Cómo enlaza exactamente con el plano anterior",
+      "temporary_modifiers": "Vacío '' si están en estado base, o variación visual temporal activa en este plano",
       "image_prompt_notes": "Encuadre, luz y composición estática para Keyframe",
       "video_motion_notes": "Movimiento físico y cámara para Video IA (I2V)"
     }
@@ -864,7 +871,7 @@ Devuelve SOLO JSON válido:
         final res = await gemini.generateJson(
           model: model,
           systemInstruction:
-              'Eres un Director de Fotografía y Storyboard especializado en animación con IA (Veo, Kling, Runway, Nano Banana). Diseñas secuencias claras, sin saltos de eje y con continuidad visual impecable. Responde en español y devuelve SOLO JSON.',
+              'Eres un Director de Fotografía y Storyboard especializado en animación con IA (Veo, Kling, Runway, Nano Banana). Diseñas secuencias claras, sin saltos de eje y con continuidad visual impecable (incluyendo variaciones temporales de personajes según la trama). Responde en español y devuelve SOLO JSON.',
           userPrompt: userPrompt,
           temperature: 0.55,
         );
@@ -893,6 +900,21 @@ Devuelve SOLO JSON válido:
               .map((e) => e.toString())
               .where(validPropIds.contains)
               .toList();
+
+          final matchedBeatId =
+              (beatRaw != null && act.beats.any((b) => b.id == beatRaw))
+                  ? beatRaw
+                  : (act.beats.isNotEmpty ? act.beats.first.id : null);
+          final rawTempMod = (sMap['temporary_modifiers'] ?? '').toString().trim();
+          final fallbackBeatMod = matchedBeatId != null
+              ? act.beats
+                  .where((b) => b.id == matchedBeatId)
+                  .map((b) => b.temporaryModifiers.trim())
+                  .firstOrNull ??
+                  ''
+              : '';
+          final finalTempMod =
+              rawTempMod.isNotEmpty ? rawTempMod : fallbackBeatMod;
 
           final scene = StoryScene(
             id: _uuid.v4(),
@@ -924,17 +946,19 @@ Devuelve SOLO JSON válido:
             narrativeScript: (sMap['narrative_script'] ?? '').toString(),
             dialogueText: (sMap['dialogue_text'] ?? '').toString(),
             continuityNote: (sMap['continuity_note'] ?? '').toString(),
+            temporaryModifiers: finalTempMod,
             imagePromptNotes: (sMap['image_prompt_notes'] ?? '').toString(),
             videoMotionNotes: (sMap['video_motion_notes'] ?? '').toString(),
             actId: act.id,
-            beatId: (beatRaw != null && act.beats.any((b) => b.id == beatRaw))
-                ? beatRaw
-                : (act.beats.isNotEmpty ? act.beats.first.id : null),
+            beatId: matchedBeatId,
           );
           createdScenes.add(scene);
           actScenesCount++;
+          final modBridge = scene.temporaryModifiers.trim().isNotEmpty
+              ? ' | Modificadores temporales activos: ${scene.temporaryModifiers.trim()}'
+              : '';
           lastSceneBridge =
-              'Última escena (${act.shortLabel}): "${scene.title}" — ${scene.contextText} (${scene.shotType}, ${scene.cameraMove}).';
+              'Última escena (${act.shortLabel}): "${scene.title}" — ${scene.contextText} (${scene.shotType}, ${scene.cameraMove})$modBridge.';
         }
 
         _log(
@@ -1000,7 +1024,7 @@ Devuelve SOLO JSON válido:
           ch.referenceImageUrl!.isNotEmpty) {
         refs.add(
           GeminiReferenceImage(
-            label: 'Hoja de Personaje / Turnaround 360° de ${ch.name}',
+            label: 'Estado Base / Turnaround 360° de ${ch.name}',
             imageUrl: ch.referenceImageUrl!,
           ),
         );
@@ -1012,7 +1036,7 @@ Devuelve SOLO JSON válido:
         loc.referenceImageUrl!.isNotEmpty) {
       refs.add(
         GeminiReferenceImage(
-          label: 'Escenario fijo: ${loc.name}',
+          label: 'Escenario base: ${loc.name}',
           imageUrl: loc.referenceImageUrl!,
         ),
       );
@@ -1026,9 +1050,13 @@ Devuelve SOLO JSON válido:
       format: AiPromptFormat.imageKeyframe,
     );
 
+    final modDirective = scene.temporaryModifiers.trim().isNotEmpty
+        ? 'IMPORTANTE — MODIFICADORES TEMPORALES DE TRAMA ACTIVOS: aplica sobre la identidad base del Turnaround estos cambios temporales exactos: ${scene.temporaryModifiers.trim()}. El personaje debe seguir siendo claramente reconocible como el mismo, pero mostrando estas alteraciones.'
+        : 'Usa las imágenes de referencia adjuntas (Hoja de Personaje / Turnaround 360°) como ESTADO BASE canónico manteniendo reconocible rostro, silueta, proporciones y estilo, adaptando expresiones, postura o efectos físicos que describa la escena.';
+
     final conciseImagePrompt = '''
 Genera UN SOLO FOTOGRÁMA (Keyframe cinematográfico limpio, sin texto ni viñetas divididas ni subtítulos) en relación de aspecto ${scene.aspectRatio}.
-Respeta estrictamente las imágenes de referencia adjuntas (rostro, ropa, proporciones y estilo de la Hoja de Personaje / Turnaround 360°).
+$modDirective
 
 $prompt
 ''';

@@ -188,6 +188,7 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
     final dialogCtrl = TextEditingController(text: beat.dialogueText);
     final sfxCtrl = TextEditingController(text: beat.sfxNotes);
     final twistCtrl = TextEditingController(text: beat.twistOrEmotion);
+    final tempModCtrl = TextEditingController(text: beat.temporaryModifiers);
     final durCtrl = TextEditingController(
       text: beat.estimatedDurationSec.round().toString(),
     );
@@ -411,6 +412,21 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('input_beat_temp_modifiers'),
+                    controller: tempModCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Modificadores temporales de personajes en este Beat (opcional)',
+                      hintText:
+                          'Ej. Voly envejecido temporalmente / manchado de lodo / con disfraz (vacío = estado base)',
+                      prefixIcon: Icon(Icons.auto_fix_high_outlined, size: 18),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -434,6 +450,7 @@ class _ScriptWorkspaceViewState extends State<ScriptWorkspaceView> {
                     dialogueText: dialogCtrl.text.trim(),
                     sfxNotes: sfxCtrl.text.trim(),
                     twistOrEmotion: twistCtrl.text.trim(),
+                    temporaryModifiers: tempModCtrl.text.trim(),
                     estimatedDurationSec: dur.clamp(2.0, 120.0),
                     aiComplexity: complexity,
                     locationId: locationId,

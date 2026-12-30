@@ -55,19 +55,23 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.0
-          name: StoryFrame Studio v1.6.0 (Windows x64)
+          tag_name: v1.7.0
+          name: StoryFrame Studio v1.7.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.6.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.7.0 — Escritorio Windows (x64)
 
-            Novedades en v1.6.0 (**Sesiones de IA Persistentes**):
-            - **Guardado automático de todo el avance de los Agentes IA**:
-              - Las **propuestas de ideas** (Agente 1), las **puntuaciones y recomendaciones** (Agente 2), los **estados de cada agente**, el **prompt semilla**, el **historial/monitor en vivo** y el **contador de tokens** ahora se guardan automáticamente dentro de cada episodio (en el dispositivo y en Supabase).
-              - Al cerrar y volver a abrir la app —o al cambiar entre episodios y proyectos— retomas exactamente donde lo dejaste sin perder ninguna propuesta.
-            - **Gestor de Sesiones de IA por episodio**:
-              - Nueva barra **Sesiones de IA** en la pestaña **Agentes IA** para crear múltiples sesiones independientes (`+ Nueva Sesión`), alternar entre ellas desde el selector, **renombrarlas** (ej. `"Propuestas comedia"`, `"Versión portal"`) o **eliminarlas** sin borrar el guión ni el storyboard del episodio.
-            - **Migración Supabase `005_ai_agent_sessions.sql`** incluida si usas sincronización en la nube.
+            Novedades en v1.7.0 (**Estado Base de Personajes + Modificadores Temporales de Trama**):
+            - **Fichas de Personaje como Estado Base Canónico (Biblia)**:
+              - Las fichas de personaje y sus **Turnaround Sheets 360°** ahora se expresan explícitamente como el **Estado Base (neutro)** del personaje para mantener su identidad sin bloquear giros de trama.
+              - Nuevo campo opcional **`Adaptabilidad / variaciones permitidas por trama`** (ej. envejecer, ensuciarse, cambiar de ropa o recibir efectos temporales según el episodio y volver al estado base después).
+            - **Modificadores Temporales por Escena y por Beat**:
+              - Nuevo campo **`Modificadores temporales de personajes`** tanto en **Guión (5 Actos)** (Beats) como en el **Editor de Escena** (con chips rápidos como *Sucio / lodo*, *Envejecido temporalmente*, *Disfraz*, *Golpe / chichón*, *Efecto / poder temporal* y botón *Volver a estado base*).
+              - Si la escena anterior tiene un modificador activo, aparece el botón **`Mantener en esta escena`** en 1 clic, además de una etiqueta visual ámbar en las viñetas del Tablero.
+            - **Agentes Gemini (3, 4 y 5) y Prompts IA actualizados**:
+              - El Guionista y el Director de Storyboard propagan automáticamente `temporary_modifiers` entre beats y escenas.
+              - El Artista de Keyframes y el generador de Prompts aplican las variaciones temporales sobre el Turnaround 360° sin perder la identidad base del personaje.
+            - **Migración Supabase `006_character_base_and_temp_modifiers.sql`** incluida si usas sincronización en la nube.
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

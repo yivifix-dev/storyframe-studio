@@ -715,6 +715,51 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
                     ),
                   ),
                 ),
+                if (scene.temporaryModifiers.trim().isNotEmpty)
+                  Tooltip(
+                    message:
+                        'Modificador temporal de trama:\n${scene.temporaryModifiers.trim()}',
+                    child: InkWell(
+                      onTap: _openScriptAiModal,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFD97706).withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.auto_fix_high_outlined,
+                              size: 11,
+                              color: Color(0xFFB45309),
+                            ),
+                            const SizedBox(width: 3),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 130),
+                              child: Text(
+                                scene.temporaryModifiers.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 Text(
                   scene.targetAiTool,
                   style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),

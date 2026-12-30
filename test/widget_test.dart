@@ -139,6 +139,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('btn_pick_turnaround_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('input_char_mutable_traits')), findsOneWidget);
 
     // Close Nuevo Personaje dialog
     await tester.tap(find.text('Cancelar'));
@@ -283,5 +284,69 @@ void main() {
     expect(compact, contains('IDENTIDAD VERBAL'));
     expect(compact, contains('OBLIGATORIA'));
     expect(compact, contains('En este pueblo'));
+  });
+
+  test('Character Base State + Temporary Plot Modifiers flow from Bible & Beats to Scenes and AI Prompts', () async {
+    final ctrl = StudioController();
+    await ctrl.initialize();
+
+    final baseChar = ctrl.activeProject.characters.first.copyWith(
+      mutableTraitsHint:
+          'Puede envejecer, ensuciarse o usar disfraces temporales según el pueblo y volver a su estado base.',
+    );
+    ctrl.updateCharacter(baseChar);
+
+    final compactBible = GeminiService.buildCompactBible(ctrl.activeProject);
+    expect(compactBible, contains('ESTADO BASE CANÓNICO'));
+    expect(compactBible, contains('Adaptabilidad por trama: Puede envejecer'));
+
+    ctrl.applyActTemplate(5);
+    final act1 = ctrl.activeEpisode.acts.first;
+    final beat = ctrl.addBeat(act1.id, title: 'Caída al charco del tiempo');
+    final updatedBeat = beat.copyWith(
+      characterIds: [baseChar.id],
+      temporaryModifiers: 'Envejecido 60 años y cubierto de lodo',
+    );
+    ctrl.updateBeat(updatedBeat);
+
+    final createdScene = ctrl.createSceneFromBeat(
+      ctrl.activeEpisode.acts.first,
+      updatedBeat,
+    );
+    expect(
+      createdScene.temporaryModifiers,
+      equals('Envejecido 60 años y cubierto de lodo'),
+    );
+
+    final keyframePrompt = AiPromptAssistant.buildMasterPrompt(
+      project: ctrl.activeProject,
+      episode: ctrl.activeEpisode,
+      scene: createdScene,
+      format: AiPromptFormat.imageKeyframe,
+    );
+    expect(keyframePrompt, contains('ESTADO BASE CANÓNICO'));
+    expect(
+      keyframePrompt,
+      contains('[MODIFICADORES TEMPORALES DE TRAMA EN ESTA ESCENA'),
+    );
+    expect(keyframePrompt, contains('Envejecido 60 años y cubierto de lodo'));
+
+    final agentJson = AiPromptAssistant.buildMasterPrompt(
+      project: ctrl.activeProject,
+      episode: ctrl.activeEpisode,
+      scene: createdScene,
+      format: AiPromptFormat.aiAgentSpec,
+    );
+    final decoded = jsonDecode(agentJson) as Map<String, dynamic>;
+    expect(
+      decoded['scene']['temporary_character_modifiers'],
+      equals('Envejecido 60 años y cubierto de lodo'),
+    );
+    expect(
+      (decoded['scene']['locked_characters'] as List).first['plot_adaptability_hint'],
+      contains('Puede envejecer'),
+    );
+
+    ctrl.dispose();
   });
 }

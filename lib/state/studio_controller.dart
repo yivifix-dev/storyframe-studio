@@ -633,6 +633,7 @@ class StudioController extends ChangeNotifier {
       narrativeScript: src.narrativeScript,
       dialogueText: src.dialogueText,
       continuityNote: src.continuityNote,
+      temporaryModifiers: src.temporaryModifiers,
       negativePrompt: src.negativePrompt,
       customAiPrompt: src.customAiPrompt,
       locationId: src.locationId,
@@ -1071,6 +1072,7 @@ class StudioController extends ChangeNotifier {
       continuityNote: beat.twistOrEmotion.isNotEmpty
           ? 'Emoción/giro del beat: ${beat.twistOrEmotion}'
           : '',
+      temporaryModifiers: beat.temporaryModifiers,
       durationSec: beat.estimatedDurationSec.clamp(2.0, 20.0),
       locationId: beat.locationId ??
           (proj.locations.isNotEmpty ? proj.locations.first.id : null),
@@ -1121,6 +1123,7 @@ class StudioController extends ChangeNotifier {
             continuityNote: beat.twistOrEmotion.isNotEmpty
                 ? 'Emoción/giro del beat: ${beat.twistOrEmotion}'
                 : '',
+            temporaryModifiers: beat.temporaryModifiers,
             durationSec: beat.estimatedDurationSec.clamp(2.0, 20.0),
             locationId: beat.locationId ??
                 (proj.locations.isNotEmpty ? proj.locations.first.id : null),

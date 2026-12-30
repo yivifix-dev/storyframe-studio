@@ -313,6 +313,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
         TextEditingController(text: existing?.appearancePrompt ?? '');
     final persCtrl =
         TextEditingController(text: existing?.personalityNotes ?? '');
+    final mutableCtrl =
+        TextEditingController(text: existing?.mutableTraitsHint ?? '');
     String selectedColor = existing?.colorHex ??
         StoryConstants.paletteHexes[
             widget.controller.activeProject.characters.length %
@@ -355,8 +357,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
 
           return AlertDialog(
             title: Text(existing == null
-                ? 'Nuevo Personaje'
-                : 'Editar ${existing.name}'),
+                ? 'Nuevo Personaje (Estado Base)'
+                : 'Editar ${existing.name} (Estado Base)'),
             content: SingleChildScrollView(
               child: SizedBox(
                 width: 540,
@@ -364,6 +366,35 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: cs.primaryContainer.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: cs.primary.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.auto_fix_high_outlined,
+                              size: 16, color: cs.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Esta ficha define el Estado Base (neutro) del personaje para evitar que la IA delire. Si un episodio requiere cambios temporales (envejecer, ensuciarse, disfraz, golpes o efectos), se aplicarán como Modificadores Temporales en cada escena y luego volverá a esta base.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: nameCtrl,
                       decoration: const InputDecoration(
@@ -417,7 +448,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                               const SizedBox(width: 6),
                               const Expanded(
                                 child: Text(
-                                  'Hoja de Personaje / Turnaround Sheet (360° · Model Sheet)',
+                                  'Hoja de Personaje / Turnaround Sheet (360° · Estado Base)',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
@@ -428,7 +459,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Sube la hoja de giro (frontal, 3/4, perfil, espalda) o model sheet para mantener consistencia visual en tus generadores de imagen y video IA.',
+                            'Sube la hoja de giro (frontal, 3/4, perfil, espalda) en su estado normal/neutro. Los agentes la usarán como identidad base y aplicarán encima cualquier modificador temporal de la escena.',
                             style: TextStyle(
                                 fontSize: 11.5, color: cs.onSurfaceVariant),
                           ),
@@ -546,9 +577,9 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       maxLines: 4,
                       decoration: const InputDecoration(
                         labelText:
-                            'Apariencia física y vestuario invariable (Clave IA)',
+                            'Apariencia física y vestuario BASE (Estado neutro · Clave IA)',
                         hintText:
-                            'Edad, rostro, peinado, cicatrices, ropa exacta, colores y accesorios que la IA nunca debe cambiar...',
+                            'Rostro, silueta, peinado, proporciones y vestuario habitual de referencia. La IA mantendrá esta identidad base y aplicará cambios temporales si la trama de una escena lo exige...',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -557,7 +588,20 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       controller: persCtrl,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        labelText: 'Personalidad / Expresiones',
+                        labelText: 'Personalidad / Lore / Expresiones base',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      key: const Key('input_char_mutable_traits'),
+                      controller: mutableCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Adaptabilidad / variaciones permitidas por trama (opcional)',
+                        hintText:
+                            'Ej. Puede envejecer, ensuciarse, cambiar de ropa o ganar poderes temporales según el episodio, volviendo siempre a su estado base...',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -610,6 +654,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                     widget.controller.updateCharacter(created.copyWith(
                       triggerTag: tagCtrl.text.trim(),
                       personalityNotes: persCtrl.text,
+                      mutableTraitsHint: mutableCtrl.text.trim(),
                       colorHex: selectedColor,
                     ));
                   } else {
@@ -622,6 +667,7 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       triggerTag: tagCtrl.text.trim(),
                       appearancePrompt: appCtrl.text,
                       personalityNotes: persCtrl.text,
+                      mutableTraitsHint: mutableCtrl.text.trim(),
                       colorHex: selectedColor,
                       clearReferenceImage:
                           removedExistingSheet && pendingSheetBytes == null,
@@ -1356,12 +1402,12 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Personajes del Proyecto',
+                          'Personajes del Proyecto (Estado Base)',
                           style: TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 16),
                         ),
                         Text(
-                          'Define su apariencia invariable una sola vez y úsalos en cualquier episodio.',
+                          'Define aquí el Estado Base (neutro) de cada personaje. Los cambios pasajeros de un episodio (suciedad, vejez, disfraces, golpes) se aplican como Modificadores Temporales en cada escena sin perder su identidad.',
                           style: TextStyle(fontSize: 12.5),
                         ),
                       ],
@@ -1584,8 +1630,8 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                             const SizedBox(height: 10),
                             Text(
                               c.appearancePrompt.isNotEmpty
-                                  ? c.appearancePrompt
-                                  : '⚠️ Falta descripción física invariable para IA.',
+                                  ? 'Estado base: ${c.appearancePrompt}'
+                                  : '⚠️ Falta descripción visual base para IA.',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: c.appearancePrompt.isNotEmpty
@@ -1593,6 +1639,43 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                                     : cs.error,
                               ),
                             ),
+                            if (c.mutableTraitsHint.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFD97706)
+                                      .withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: const Color(0xFFD97706)
+                                        .withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.auto_fix_high_outlined,
+                                      size: 14,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Adaptable por trama: ${c.mutableTraitsHint.trim()}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFF92400E),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
