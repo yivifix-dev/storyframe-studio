@@ -36,7 +36,8 @@ def hex_to_rgba(hex_str, default=(0.22, 0.45, 0.88, 1.0)):
 
 def make_plastic_material(name, rgba, roughness=0.34, metallic=0.0, coat=0.22, emission=0.0):
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
+    if hasattr(mat, "use_nodes") and not mat.use_nodes:
+        mat.use_nodes = True
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
     if bsdf:
@@ -325,7 +326,8 @@ def create_face_image(expression="happy", custom_face_path=None):
 
 def make_face_decal_material(name, expression="happy", custom_face_path=None):
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
+    if hasattr(mat, "use_nodes") and not mat.use_nodes:
+        mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
 

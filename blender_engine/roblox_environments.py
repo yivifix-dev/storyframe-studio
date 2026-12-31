@@ -63,7 +63,8 @@ def _add_cylinder(name, radius, depth, loc, col, mat, segments=18):
 def _setup_world_sky(scene, horizon_hex, zenith_hex, strength=1.1):
     world = bpy.data.worlds.new("StoryFrameWorld")
     scene.world = world
-    world.use_nodes = True
+    if hasattr(world, "use_nodes") and not world.use_nodes:
+        world.use_nodes = True
     nt = world.node_tree
     nt.nodes.clear()
 

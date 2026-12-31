@@ -132,7 +132,18 @@ def configure_render(scene, aspect_ratio, engine_req="auto", quality="fast", mod
         scene.cycles.samples = 12 if quality == "fast" else (24 if quality == "medium" else 48)
         scene.cycles.use_adaptive_sampling = True
         if hasattr(scene.cycles, "use_denoising"):
-            scene.cycles.use_denoising = True
+            # Some Linux/minimal Blender builds compile without OpenImageDenoiser.
+            scene.cycles.use_denoising = False
+            try:
+                if hasattr(scene.cycles, "denoiser"):
+                    dn_items = set(
+                        scene.cycles.bl_rna.properties["denoiser"].enum_items.keys()
+                    )
+                    if "OPENIMAGEDENOISE" in dn_items and not sys.platform.startswith("linux"):
+                        scene.cycles.denoiser = "OPENIMAGEDENOISE"
+                        scene.cycles.use_denoising = True
+            except Exception:
+                scene.cycles.use_denoising = False
         scene.cycles.max_bounces = 4
         scene.cycles.diffuse_bounces = 2
         scene.cycles.glossy_bounces = 2
@@ -440,10 +451,38 @@ def build_scene_from_job(scene_data, engine_req="auto", quality="fast", mode="pr
     return scene, used_engine, used_env, mid_frame
 
 
+def _vse_strips(seq):
+    """Blender 5.0+ renamed sequence_editor.sequences -> sequence_editor.strips."""
+    return seq.strips if hasattr(seq, "strips") else seq.sequences
+
+
+def _strip_duration(strip, fallback=1):
+    val = getattr(strip, "frame_final_duration", None)
+    if val is None:
+        val = getattr(strip, "duration", None)
+    try:
+        return max(1, int(val)) if val is not None else max(1, int(fallback))
+    except Exception:
+        return max(1, int(fallback))
+
+
+def _trim_strip_end(strip, end_frame):
+    try:
+        if hasattr(strip, "frame_final_end") and strip.frame_final_end > end_frame:
+            strip.frame_final_end = end_frame
+        elif hasattr(strip, "right_handle") and strip.right_handle > end_frame:
+            strip.right_handle = end_frame
+    except Exception:
+        pass
+
+
 def _render_scene_to_png(scene, output_path, frame_num):
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGBA"
+    img_settings = scene.render.image_settings
+    if hasattr(img_settings, "media_type"):
+        img_settings.media_type = "IMAGE"
+    img_settings.file_format = "PNG"
+    img_settings.color_mode = "RGBA"
     scene.render.filepath = output_path
     scene.frame_set(frame_num)
     bpy.ops.render.render(write_still=True)
@@ -451,12 +490,36 @@ def _render_scene_to_png(scene, output_path, frame_num):
 
 def _render_scene_to_mp4(scene, output_path):
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    scene.render.image_settings.file_format = "FFMPEG"
+    img_settings = scene.render.image_settings
+    if hasattr(img_settings, "media_type"):
+        # Blender 5.0+: selecting media_type = "VIDEO" switches output to FFmpeg video.
+        img_settings.media_type = "VIDEO"
+        try:
+            avail_fmt = set(
+                img_settings.bl_rna.properties["file_format"].enum_items.keys()
+            )
+            if "FFMPEG" in avail_fmt:
+                img_settings.file_format = "FFMPEG"
+        except Exception:
+            pass
+    else:
+        # Blender 4.x
+        img_settings.file_format = "FFMPEG"
+
     scene.render.ffmpeg.format = "MPEG4"
     scene.render.ffmpeg.codec = "H264"
-    scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
-    scene.render.ffmpeg.ffmpeg_preset = "REALTIME"
-    scene.render.ffmpeg.audio_codec = "AAC"
+    try:
+        scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
+    except Exception:
+        pass
+    try:
+        scene.render.ffmpeg.ffmpeg_preset = "REALTIME"
+    except Exception:
+        pass
+    try:
+        scene.render.ffmpeg.audio_codec = "AAC"
+    except Exception:
+        pass
     scene.render.filepath = output_path
     bpy.ops.render.render(animation=True)
 
@@ -467,19 +530,19 @@ def _attach_scene_audio_to_vse(scene, audio_files, start_frame, end_frame):
     if not scene.sequence_editor:
         scene.sequence_editor_create()
     seq = scene.sequence_editor
+    strips = _vse_strips(seq)
     ch = 3
     for af in audio_files:
         path = af.get("path") if isinstance(af, dict) else str(af)
         if path and os.path.isfile(path):
             try:
-                strip = seq.sequences.new_sound(
+                strip = strips.new_sound(
                     name=os.path.basename(path)[:32],
                     filepath=path,
                     channel=ch,
                     frame_start=start_frame,
                 )
-                if strip.frame_final_end > end_frame:
-                    strip.frame_final_end = end_frame
+                _trim_strip_end(strip, end_frame)
                 ch += 1
             except Exception as exc:
                 print(f"[StoryFrame Blender] Audio attach skipped ({path}): {exc}")
@@ -518,20 +581,27 @@ def render_episode_job(job_data, output_path, engine_req="auto", quality="fast",
     vse_scene.render.resolution_y = rh
     vse_scene.render.resolution_percentage = 100
     vse_scene.render.fps = fps
+    # Keep colors faithful when concatenating already tone-mapped clips
+    try:
+        vse_scene.view_settings.view_transform = "Standard"
+        vse_scene.view_settings.exposure = 0.0
+    except Exception:
+        pass
     vse_scene.sequence_editor_create()
     seq = vse_scene.sequence_editor
+    strips = _vse_strips(seq)
 
     cursor = 1
     for idx, (clip_path, sc_data, dur_frames) in enumerate(clip_entries):
         if not os.path.isfile(clip_path):
             continue
-        movie = seq.sequences.new_movie(
+        movie = strips.new_movie(
             name=f"Clip_{idx + 1:02d}",
             filepath=clip_path,
             channel=1,
             frame_start=cursor,
         )
-        clip_len = max(1, movie.frame_final_duration)
+        clip_len = _strip_duration(movie, dur_frames)
         _attach_scene_audio_to_vse(
             vse_scene,
             sc_data.get("audio_files") or [],

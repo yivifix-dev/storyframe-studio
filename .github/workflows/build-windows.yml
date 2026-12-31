@@ -56,19 +56,20 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.12.1
-          name: StoryFrame Studio v1.12.1 (Windows x64)
+          tag_name: v1.12.2
+          name: StoryFrame Studio v1.12.2 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.12.1 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.12.2 — Escritorio Windows (x64)
 
-            Novedades en v1.12.1 (**Agente 3 Guionista Ultra-Resiliente: Adiós Timeouts y 503**):
-            - **Agente 3 (Guionista 5 Actos) en 2 Fases Rápidas (Acto por Acto)**:
-              - **Fase 1 (Escaleta rápida):** Arma la estructura de los 5 actos en ~5–10 segundos.
-              - **Fase 2 (Acto por Acto):** Genera los beats de cada acto en llamadas ligeras (~6–12s c/u) con continuidad acumulada, progreso en vivo (`Acto I (1/5)...`) y soporte real para el botón **Detener** conservando los actos ya generados.
-            - **Reintentos ante Timeout/503 + Fallback automático de modelo en Gemini**:
-              - Si el modelo configurado (ej. `gemini-3.8-flash`) sufre `503 high demand`, `429` o supera el tiempo de espera, la app cambia automáticamente al siguiente modelo saludable disponible de tu API (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`, etc.) y lo mantiene para el resto del episodio.
-            - Incluye **Fórmulas Virales e Inspiraciones de Ritmo** (v1.12.0) y todo el **Motor Blender 3D estilo Roblox** (v1.11.0).
+            Novedades en v1.12.2 (**Compatibilidad total con Blender 5.x para Render MP4 y Episodios**):
+            - **Fix Blender 5.x (`media_type = "VIDEO"`)**:
+              - Corrige el error `enum "FFMPEG" not found` al renderizar clips y episodios `.mp4` en **Blender 5.0 / 5.1 / 5.2+**, manteniendo compatibilidad total con **Blender 4.x**.
+            - **Fix Ensamblador de Episodios VSE para Blender 5.x**:
+              - Actualizado de `sequence_editor.sequences` a `sequence_editor.strips` (y `duration` / `right_handle`) con gestión de color `Standard` al unir clips del episodio completo.
+            - **Diagnóstico preciso**:
+              - Ejecuta Blender con `--python-exit-code 1` y manejo seguro de `use_nodes` y Cycles denoiser.
+            - Incluye **Agente 3 Guionista Acto por Acto + Fallback Gemini** (v1.12.1), **Fórmulas Virales e Inspiraciones** (v1.12.0) y **Motor Blender 3D Roblox** (v1.11.0).
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

@@ -230,6 +230,8 @@ Future<BlenderExecResult> runBlenderJob({
 
   final args = <String>[
     '--background',
+    '--python-exit-code',
+    '1',
     '--python',
     scriptPath,
     '--',
