@@ -601,6 +601,134 @@ class StudioController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // VIRAL FORMULAS & CREATIVE INSPIRATIONS (BIBLE FOR AI AGENTS)
+  // ---------------------------------------------------------------------------
+  ViralFormula addViralFormula({
+    required String name,
+    String openingHook = '',
+    List<ViralFormulaPart> parts = const [],
+    String pacingAndRules = '',
+    bool isActive = true,
+  }) {
+    final proj = activeProject;
+    final created = ViralFormula(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      name: name.trim().isEmpty ? 'Nueva Fórmula Viral' : name.trim(),
+      openingHook: openingHook.trim(),
+      parts: parts,
+      pacingAndRules: pacingAndRules.trim(),
+      isActive: isActive,
+      sortOrder: proj.viralFormulas.length,
+    );
+    updateActiveProject(
+      proj.copyWith(viralFormulas: [...proj.viralFormulas, created]),
+    );
+    return created;
+  }
+
+  ViralFormula addViralFormulaFromPreset(ViralFormula preset) {
+    return addViralFormula(
+      name: preset.name,
+      openingHook: preset.openingHook,
+      parts: preset.parts,
+      pacingAndRules: preset.pacingAndRules,
+      isActive: true,
+    );
+  }
+
+  void updateViralFormula(ViralFormula updated) {
+    final proj = activeProject;
+    final next = proj.viralFormulas
+        .map((f) => f.id == updated.id ? updated : f)
+        .toList();
+    updateActiveProject(proj.copyWith(viralFormulas: next));
+  }
+
+  void toggleViralFormulaActive(String formulaId) {
+    final proj = activeProject;
+    final next = proj.viralFormulas
+        .map((f) => f.id == formulaId ? f.copyWith(isActive: !f.isActive) : f)
+        .toList();
+    updateActiveProject(proj.copyWith(viralFormulas: next));
+  }
+
+  void deleteViralFormula(String formulaId) {
+    final proj = activeProject;
+    final remaining =
+        proj.viralFormulas.where((f) => f.id != formulaId).toList();
+    final reindexed = [
+      for (int i = 0; i < remaining.length; i++)
+        remaining[i].copyWith(sortOrder: i),
+    ];
+    updateActiveProject(proj.copyWith(viralFormulas: reindexed));
+  }
+
+  StoryInspiration addInspiration({
+    required String title,
+    String category = 'Película',
+    String pacingNotes = '',
+    String toneAndWorldNotes = '',
+    String avoidNotes = '',
+    bool isActive = true,
+  }) {
+    final proj = activeProject;
+    final created = StoryInspiration(
+      id: _uuid.v4(),
+      projectId: proj.id,
+      title: title.trim().isEmpty ? 'Nueva Inspiración' : title.trim(),
+      category: category,
+      pacingNotes: pacingNotes.trim(),
+      toneAndWorldNotes: toneAndWorldNotes.trim(),
+      avoidNotes: avoidNotes.trim(),
+      isActive: isActive,
+      sortOrder: proj.inspirations.length,
+    );
+    updateActiveProject(
+      proj.copyWith(inspirations: [...proj.inspirations, created]),
+    );
+    return created;
+  }
+
+  StoryInspiration addInspirationFromPreset(StoryInspiration preset) {
+    return addInspiration(
+      title: preset.title,
+      category: preset.category,
+      pacingNotes: preset.pacingNotes,
+      toneAndWorldNotes: preset.toneAndWorldNotes,
+      avoidNotes: preset.avoidNotes,
+      isActive: true,
+    );
+  }
+
+  void updateInspiration(StoryInspiration updated) {
+    final proj = activeProject;
+    final next = proj.inspirations
+        .map((i) => i.id == updated.id ? updated : i)
+        .toList();
+    updateActiveProject(proj.copyWith(inspirations: next));
+  }
+
+  void toggleInspirationActive(String inspirationId) {
+    final proj = activeProject;
+    final next = proj.inspirations
+        .map((i) => i.id == inspirationId ? i.copyWith(isActive: !i.isActive) : i)
+        .toList();
+    updateActiveProject(proj.copyWith(inspirations: next));
+  }
+
+  void deleteInspiration(String inspirationId) {
+    final proj = activeProject;
+    final remaining =
+        proj.inspirations.where((i) => i.id != inspirationId).toList();
+    final reindexed = [
+      for (int i = 0; i < remaining.length; i++)
+        remaining[i].copyWith(sortOrder: i),
+    ];
+    updateActiveProject(proj.copyWith(inspirations: reindexed));
+  }
+
+  // ---------------------------------------------------------------------------
   // SCENES: CREATE, REORDER (DRAG & DROP), CONFIGURE DIMENSIONS, MEDIA, AUDIO
   // ---------------------------------------------------------------------------
   StoryScene addScene({String? aspectRatio}) {

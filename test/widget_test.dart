@@ -658,4 +658,50 @@ void main() {
     expect(decoded['scene']['locked_location']['environment_preset'], equals('ice_city'));
     expect(decoded['scene']['roblox_3d']['action'], equals('talk'));
   });
+
+  test('ViralFormulas and StoryInspirations persist locally and inject into AI Agents Compact Bible', () async {
+    final ctrl = StudioController();
+    await ctrl.initialize();
+
+    final formulaPresets = ViralFormula.builtInPresets(
+      projectId: ctrl.activeProject.id,
+      nextId: () => 'preset-f',
+    );
+    final inspPresets = StoryInspiration.builtInPresets(
+      projectId: ctrl.activeProject.id,
+      nextId: () => 'preset-i',
+    );
+
+    final f3Parts = ctrl.addViralFormulaFromPreset(formulaPresets.first);
+    final sharkboy = ctrl.addInspirationFromPreset(inspPresets.first);
+
+    // Compact Bible for AI Agents includes both active formula & inspiration
+    final compact = GeminiService.buildCompactBible(ctrl.activeProject);
+    expect(compact, contains('FÓRMULAS VIRALES ACTIVAS'));
+    expect(compact, contains('Un Mundo'));
+    expect(compact, contains('Una Norma'));
+    expect(compact, contains('Un Peligro'));
+    expect(compact, contains('INSPIRACIONES Y REFERENTES'));
+    expect(compact, contains('Sharkboy y Lavagirl'));
+
+    // Roundtrip local persistence
+    final restored = StoryboardProject.fromMap(ctrl.activeProject.toLocalMap());
+    expect(restored.viralFormulas.length, equals(1));
+    expect(restored.viralFormulas.first.parts.length, equals(3));
+    expect(restored.inspirations.length, equals(1));
+    expect(restored.inspirations.first.title, contains('Sharkboy y Lavagirl'));
+
+    // Supabase row remains backward-compatible
+    expect(ctrl.activeProject.toSupabaseRow().containsKey('viral_formulas'), isFalse);
+    expect(ctrl.activeProject.toSupabaseRow().containsKey('inspirations'), isFalse);
+
+    // Pausing removes them from Compact Bible
+    ctrl.toggleViralFormulaActive(f3Parts.id);
+    ctrl.toggleInspirationActive(sharkboy.id);
+    final compactPaused = GeminiService.buildCompactBible(ctrl.activeProject);
+    expect(compactPaused, isNot(contains('FÓRMULAS VIRALES ACTIVAS')));
+    expect(compactPaused, isNot(contains('INSPIRACIONES Y REFERENTES')));
+
+    ctrl.dispose();
+  });
 }

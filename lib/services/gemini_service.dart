@@ -871,6 +871,45 @@ class GeminiService {
         b.writeln('- [$reqTag | ${cp.category}$who] «${cp.phrase}»$note');
       }
     }
+    final activeFormulas = project.activeViralFormulas;
+    if (activeFormulas.isNotEmpty) {
+      b.writeln(
+          'FÓRMULAS VIRALES ACTIVAS (ESTRUCTURA OBLIGATORIA PARA LOS AGENTES):');
+      for (final f in activeFormulas) {
+        b.writeln('- FÓRMULA: ${f.name}');
+        if (f.openingHook.trim().isNotEmpty) {
+          b.writeln('  · Gancho / Apertura: «${f.openingHook.trim()}»');
+        }
+        if (f.parts.isNotEmpty) {
+          final partsLine = f.parts
+              .map((p) => p.description.trim().isNotEmpty
+                  ? '${p.label}: ${p.description.trim()}'
+                  : p.label)
+              .join(' | ');
+          b.writeln('  · Bloques obligatorios: $partsLine');
+        }
+        if (f.pacingAndRules.trim().isNotEmpty) {
+          b.writeln('  · Reglas de ritmo: ${f.pacingAndRules.trim()}');
+        }
+      }
+    }
+    final activeInsp = project.activeInspirations;
+    if (activeInsp.isNotEmpty) {
+      b.writeln(
+          'INSPIRACIONES Y REFERENTES (ADOPTA SU RITMO, ENERGÍA Y TONO SIN COPIAR PERSONAJES NI MARCAS):');
+      for (final ins in activeInsp) {
+        b.writeln('- [${ins.category}] ${ins.title}');
+        if (ins.pacingNotes.trim().isNotEmpty) {
+          b.writeln('  · Ritmo y energía: ${ins.pacingNotes.trim()}');
+        }
+        if (ins.toneAndWorldNotes.trim().isNotEmpty) {
+          b.writeln('  · Tono, humor y mundo: ${ins.toneAndWorldNotes.trim()}');
+        }
+        if (ins.avoidNotes.trim().isNotEmpty) {
+          b.writeln('  · Originalidad (NO copiar): ${ins.avoidNotes.trim()}');
+        }
+      }
+    }
     return b.toString().trim();
   }
 

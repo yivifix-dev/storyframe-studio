@@ -56,26 +56,26 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.11.0
-          name: StoryFrame Studio v1.11.0 (Windows x64)
+          tag_name: v1.12.0
+          name: StoryFrame Studio v1.12.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.11.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.12.0 — Escritorio Windows (x64)
 
-            Novedades en v1.11.0 (**Motor Blender 3D estilo Roblox integrado — Previews PNG y Videos MP4 locales a $0**):
-            - **Instalador 1-clic de Blender para Windows**:
-              - Botón **`Blender 3D`** en la barra superior con **auto-detección de `blender.exe`**, instalación directa con **`winget`** y script **`instalar_blender_windows.bat`** incluido junto al `.exe`.
-            - **Render Preview en Blender desde el Storyboard (`Render 3D`)**:
-              - Pulsa **`Render 3D`** en cualquier viñeta para generar el keyframe PNG en segundos con Blender EEVEE y cargarlo automáticamente al Storyboard.
-            - **Render de Video MP4 por Escena y Episodio Completo**:
-              - Botón **`Render Episodio MP4 (Blender)`** en el Tablero y render por clip en cada escena, ensamblando las escenas y pistas de audio mediante el Video Sequence Editor (VSE) de Blender.
-              - Botón **`Abrir .blend`** para abrir cualquier escena generada directamente en la interfaz de Blender.
-            - **Personajes y Mundos modulares estilo Roblox**:
-              - Selector de **Apariencia 3D Roblox** en la Biblia (piel, camisa, pantalón, accesorios de cabeza/espalda o `.blend`/`.glb` propios), **8 mundos 3D** (`Ciudad de Hielo`, `Ciudad Urbana`, `Calle Nocturna / Neón`, `Azotea`, `Parque / Bosque`, `Interior`, `Ciudad de Globos`, `Estudio Limpio`), y selector de **Animación / Expresión facial** por escena.
+            Novedades en v1.12.0 (**Fórmulas Virales e Inspiraciones de Ritmo en la Biblia para los Agentes IA**):
+            - **Fórmulas Virales de Video (Biblia → Agentes IA)**:
+              - Plantilla 1-clic **"Fórmula de 3 Partes: Un Mundo · Una Norma · Un Peligro"** (`«En este [pueblo / ciudad / mundo / escuela], nunca...»`), además de **Aura Reel (~80 palabras + Drop)** y **¿Qué pasaría si...? (Escalada en 3 Niveles)**.
+              - Botón **`+ Nueva Fórmula Viral`** para guardar cualquier nueva fórmula viral que descubras con bloques personalizables y activación/pausa instantánea.
+            - **Inspiraciones y Referentes (Ritmo, Tono y Universo)**:
+              - Plantilla 1-clic **"Las Aventuras de Sharkboy y Lavagirl (2005)"** (ritmo frenético aventurero infantil, mundos imaginarios literales y villano teatral/cómico sin copiar copyright), junto con **Gravity Falls / Hora de Aventura**, **Cortos de Pixar** y **Shorts Virales Roblox**.
+              - Botón **`+ Nueva Inspiración`** para agregar cualquier película, serie, juego o canal referente.
+            - **Inyección automática en los 4 Agentes IA**:
+              - **Agente 1 (Ideador)**, **Agente 2 (Crítico)**, **Agente 3 (Guionista)** y **Agente 4 (Director Storyboard)** leen automáticamente las fórmulas e inspiraciones activas para estructurar historias, diálogos y velocidad de cortes.
+            - Incluye todo el **Motor Blender 3D estilo Roblox** de v1.11.0 (`Render 3D`, `Render Episodio MP4` e `instalar_blender_windows.bat`).
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.
             2. Descomprime toda la carpeta (mantén los archivos `.dll` y la carpeta `data/` junto al `.exe`).
-            3. Ejecuta **`storyframe_studio.exe`** (y usa **`Blender 3D` → `Instalar Blender en Windows`** o `instalar_blender_windows.bat` si aún no tienes Blender).
+            3. Ejecuta **`storyframe_studio.exe`**.
           files: |
             dist/StoryFrame-Studio-Windows-x64.zip

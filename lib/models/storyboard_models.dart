@@ -1550,6 +1550,345 @@ class StoryCatchphrase {
       );
 }
 
+class ViralFormulaPart {
+  final String label;
+  final String description;
+
+  const ViralFormulaPart({
+    required this.label,
+    required this.description,
+  });
+
+  ViralFormulaPart copyWith({String? label, String? description}) {
+    return ViralFormulaPart(
+      label: label ?? this.label,
+      description: description ?? this.description,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'label': label,
+        'description': description,
+      };
+
+  factory ViralFormulaPart.fromMap(Map<String, dynamic> map) =>
+      ViralFormulaPart(
+        label: (map['label'] ?? '') as String,
+        description: (map['description'] ?? '') as String,
+      );
+}
+
+class ViralFormula {
+  final String id;
+  final String projectId;
+  final String name;
+  final String openingHook;
+  final List<ViralFormulaPart> parts;
+  final String pacingAndRules;
+  final bool isActive;
+  final int sortOrder;
+
+  const ViralFormula({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    this.openingHook = '',
+    this.parts = const [],
+    this.pacingAndRules = '',
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+
+  ViralFormula copyWith({
+    String? name,
+    String? openingHook,
+    List<ViralFormulaPart>? parts,
+    String? pacingAndRules,
+    bool? isActive,
+    int? sortOrder,
+  }) {
+    return ViralFormula(
+      id: id,
+      projectId: projectId,
+      name: name ?? this.name,
+      openingHook: openingHook ?? this.openingHook,
+      parts: parts ?? this.parts,
+      pacingAndRules: pacingAndRules ?? this.pacingAndRules,
+      isActive: isActive ?? this.isActive,
+      sortOrder: sortOrder ?? this.sortOrder,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'project_id': projectId,
+        'name': name,
+        'opening_hook': openingHook,
+        'parts': parts.map((p) => p.toMap()).toList(),
+        'pacing_and_rules': pacingAndRules,
+        'is_active': isActive,
+        'sort_order': sortOrder,
+      };
+
+  factory ViralFormula.fromMap(Map<String, dynamic> map) {
+    final rawParts = map['parts'];
+    final parsedParts = rawParts is List
+        ? rawParts
+            .whereType<Map>()
+            .map((m) => ViralFormulaPart.fromMap(
+                m.map((k, v) => MapEntry(k.toString(), v))))
+            .toList()
+        : <ViralFormulaPart>[];
+
+    return ViralFormula(
+      id: (map['id'] ?? '') as String,
+      projectId: (map['project_id'] ?? '') as String,
+      name: (map['name'] ?? '') as String,
+      openingHook: (map['opening_hook'] ?? '') as String,
+      parts: parsedParts,
+      pacingAndRules: (map['pacing_and_rules'] ?? '') as String,
+      isActive: (map['is_active'] as bool?) ?? true,
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static List<ViralFormula> builtInPresets({
+    required String projectId,
+    required String Function() nextId,
+  }) =>
+      [
+        ViralFormula(
+          id: nextId(),
+          projectId: projectId,
+          name: 'Fórmula de 3 Partes: Un Mundo · Una Norma · Un Peligro',
+          openingHook:
+              'En este [pueblo / ciudad / mundo / escuela], nunca [regla absurda o estricta]...',
+          parts: const [
+            ViralFormulaPart(
+              label: '1. Un Mundo',
+              description:
+                  'Presenta de inmediato un escenario reconocible con un giro visual o fantástico único (pueblo, ciudad, escuela o planeta con identidad propia).',
+            ),
+            ViralFormulaPart(
+              label: '2. Una Norma',
+              description:
+                  'Establece una regla rara, absurda o estricta que todos deben obedecer sin excepción desde el segundo 1.',
+            ),
+            ViralFormulaPart(
+              label: '3. Un Peligro',
+              description:
+                  'Desata una sola amenaza concreta (un monstruo, guardián o consecuencia espectacular) cuando alguien rompe la norma, escalando hasta un giro o remate memorable.',
+            ),
+          ],
+          pacingAndRules:
+              'Gancho inmediato en los primeros 3 segundos ("En este pueblo/ciudad/mundo/escuela..."). Un solo peligro principal para mantener el foco. Cierre con giro inesperado o pregunta compartible.',
+          isActive: true,
+          sortOrder: 0,
+        ),
+        ViralFormula(
+          id: nextId(),
+          projectId: projectId,
+          name: 'Aura Reel Épico (~70s / ~80 palabras + Drop)',
+          openingHook: 'En este pueblo nadie se atreve a...',
+          parts: const [
+            ViralFormulaPart(
+              label: '1. Gancho + Regla (0–10s)',
+              description:
+                  'Frase ultra corta que plantea la regla imposible y presenta al protagonista con 1 objeto gracioso o inesperado.',
+            ),
+            ViralFormulaPart(
+              label: '2. Amenaza / Choque (10–35s)',
+              description:
+                  'Un único monstruo o rival subestima al héroe y rompe la calma con tensión creciente.',
+            ),
+            ViralFormulaPart(
+              label: '3. Clímax en Slow-Mo + Drop (35–60s)',
+              description:
+                  'Pausa dramática, silencio visual y golpe épico en cámara lenta sincronizado con el drop musical y VFX de aura.',
+            ),
+            ViralFormulaPart(
+              label: '4. Remate Compartible (60–70s)',
+              description:
+                  'Última línea seca o cómica que invita a comentar o esperar la parte 2.',
+            ),
+          ],
+          pacingAndRules:
+              'Máximo ~80–90 palabras en total (1 palabra por segundo aprox.). Deja pausas visuales sin diálogo para cámara lenta, gestos y efectos.',
+          isActive: true,
+          sortOrder: 1,
+        ),
+        ViralFormula(
+          id: nextId(),
+          projectId: projectId,
+          name: '¿Qué pasaría si...? (Escalada en 3 Niveles)',
+          openingHook: '¿Qué pasaría si hoy despertaras con [regla o poder imposible]?',
+          parts: const [
+            ViralFormulaPart(
+              label: '1. Nivel 1 — Curioso / Divertido',
+              description:
+                  'El protagonista prueba la regla en una situación cotidiana pequeña y parece genial o graciosa.',
+            ),
+            ViralFormulaPart(
+              label: '2. Nivel 2 — Caos Creciente',
+              description:
+                  'La regla se sale de control y afecta a la escuela, ciudad o amigos con consecuencias cómicas/tensas.',
+            ),
+            ViralFormulaPart(
+              label: '3. Nivel 3 — Giro Final Imposible',
+              description:
+                  'Lleva la premisa al extremo máximo y cierra con una revelación que cambia todo.',
+            ),
+          ],
+          pacingAndRules:
+              'Escala la intensidad cada 15–20 segundos. Cada nivel debe verse visualmente más grande que el anterior.',
+          isActive: true,
+          sortOrder: 2,
+        ),
+      ];
+}
+
+class StoryInspiration {
+  final String id;
+  final String projectId;
+  final String title;
+  final String category; // Película | Serie / Animación | Canal Viral | Videojuego | Libro / Cómic
+  final String pacingNotes; // Qué tomar de su ritmo y energía
+  final String toneAndWorldNotes; // Qué tomar de su tono, humor y construcción de mundo
+  final String avoidNotes; // Qué NO copiar (originalidad)
+  final bool isActive;
+  final int sortOrder;
+
+  const StoryInspiration({
+    required this.id,
+    required this.projectId,
+    required this.title,
+    this.category = 'Película',
+    this.pacingNotes = '',
+    this.toneAndWorldNotes = '',
+    this.avoidNotes = '',
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+
+  static const List<String> categories = [
+    'Película',
+    'Serie / Animación',
+    'Canal Viral',
+    'Videojuego',
+    'Libro / Cómic',
+    'Otro',
+  ];
+
+  StoryInspiration copyWith({
+    String? title,
+    String? category,
+    String? pacingNotes,
+    String? toneAndWorldNotes,
+    String? avoidNotes,
+    bool? isActive,
+    int? sortOrder,
+  }) {
+    return StoryInspiration(
+      id: id,
+      projectId: projectId,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      pacingNotes: pacingNotes ?? this.pacingNotes,
+      toneAndWorldNotes: toneAndWorldNotes ?? this.toneAndWorldNotes,
+      avoidNotes: avoidNotes ?? this.avoidNotes,
+      isActive: isActive ?? this.isActive,
+      sortOrder: sortOrder ?? this.sortOrder,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'project_id': projectId,
+        'title': title,
+        'category': category,
+        'pacing_notes': pacingNotes,
+        'tone_and_world_notes': toneAndWorldNotes,
+        'avoid_notes': avoidNotes,
+        'is_active': isActive,
+        'sort_order': sortOrder,
+      };
+
+  factory StoryInspiration.fromMap(Map<String, dynamic> map) => StoryInspiration(
+        id: (map['id'] ?? '') as String,
+        projectId: (map['project_id'] ?? '') as String,
+        title: (map['title'] ?? '') as String,
+        category: (map['category'] ?? 'Película') as String,
+        pacingNotes: (map['pacing_notes'] ?? '') as String,
+        toneAndWorldNotes: (map['tone_and_world_notes'] ?? '') as String,
+        avoidNotes: (map['avoid_notes'] ?? '') as String,
+        isActive: (map['is_active'] as bool?) ?? true,
+        sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+      );
+
+  static List<StoryInspiration> builtInPresets({
+    required String projectId,
+    required String Function() nextId,
+  }) =>
+      [
+        StoryInspiration(
+          id: nextId(),
+          projectId: projectId,
+          title: 'Las Aventuras de Sharkboy y Lavagirl (2005)',
+          category: 'Película',
+          pacingNotes:
+              'Ritmo frenético, juguetón y aventurero de acción-comedia infantil: cada pocos segundos ocurre un obstáculo nuevo, un truco visual o un gag absurdo; cero escenas lentas o discursos largos.',
+          toneAndWorldNotes:
+              'Mundos de imaginación infantil tomados 100% en serio (paisajes literales de ensueño tipo ríos de leche y galletas o montañas rusas imposibles), protagonistas con habilidades contrastantes, objetos mágicos/simbólicos y villanos teatrales, exagerados y cómicos (aptos para todo público, nunca terror oscuro).',
+          avoidNotes:
+              'No copiar nombres, trajes ni personajes de la película; absorber únicamente su energía vertiginosa, creatividad desbordada y corazón aventurero.',
+          isActive: true,
+          sortOrder: 0,
+        ),
+        StoryInspiration(
+          id: nextId(),
+          projectId: projectId,
+          title: 'Gravity Falls / Hora de Aventura',
+          category: 'Serie / Animación',
+          pacingNotes:
+              'Cortes ágiles con humor rápido, remates visuales inesperados y misterio creciente que recompensa prestar atención a detalles del fondo.',
+          toneAndWorldNotes:
+              'Pueblo lleno de reglas raras y criaturas absurdas que los personajes tratan como algo cotidiano, mezclando comedia ligera con giros ingeniosos.',
+          avoidNotes:
+              'Mantener personajes y mitología 100% originales de la Biblia del proyecto.',
+          isActive: true,
+          sortOrder: 1,
+        ),
+        StoryInspiration(
+          id: nextId(),
+          projectId: projectId,
+          title: 'Cortos de Pixar',
+          category: 'Película',
+          pacingNotes:
+              'Narrativa visual cristalina: se entiende el objetivo y el problema en 5 segundos sin sobre-explicar; progresión de 3 intentos con remate emotivo o cómico.',
+          toneAndWorldNotes:
+              'Expresiones exageradas y comedia física clara incluso sin audio, con personajes entrañables y un giro tierno o sorprendente.',
+          avoidNotes:
+              'Evitar diálogos expositivos largos; priorizar "mostrar en lugar de explicar".',
+          isActive: true,
+          sortOrder: 2,
+        ),
+        StoryInspiration(
+          id: nextId(),
+          projectId: projectId,
+          title: 'Shorts Virales Roblox ("In This Town" / Nuko)',
+          category: 'Canal Viral',
+          pacingNotes:
+              'Gancho en el segundo 1, escenas de 2.5 a 5 segundos con movimiento constante de cámara, pausas dramáticas antes del giro y cierre rápido en loop o suspenso.',
+          toneAndWorldNotes:
+              'Estética colorida estilizada de bloques, reglas surrealistas fáciles de entender al instante y humor directo para TikTok/Shorts/Reels.',
+          avoidNotes:
+              'No copiar historias ni ciudades exactas de otros canales; usar la estructura con mundos y reglas propias.',
+          isActive: true,
+          sortOrder: 3,
+        ),
+      ];
+}
+
 class StoryboardProject {
   final String id;
   final String title;
@@ -1569,6 +1908,8 @@ class StoryboardProject {
   final List<StoryLocation> locations;
   final List<StoryProp> props;
   final List<StoryCatchphrase> catchphrases;
+  final List<ViralFormula> viralFormulas;
+  final List<StoryInspiration> inspirations;
   final List<StoryEpisode> episodes;
 
   const StoryboardProject({
@@ -1591,6 +1932,8 @@ class StoryboardProject {
     this.locations = const [],
     this.props = const [],
     this.catchphrases = const [],
+    this.viralFormulas = const [],
+    this.inspirations = const [],
     this.episodes = const [],
   });
 
@@ -1615,6 +1958,12 @@ class StoryboardProject {
 
   List<StoryCatchphrase> get activeCatchphrases =>
       catchphrases.where((c) => c.isActive).toList();
+
+  List<ViralFormula> get activeViralFormulas =>
+      viralFormulas.where((f) => f.isActive).toList();
+
+  List<StoryInspiration> get activeInspirations =>
+      inspirations.where((i) => i.isActive).toList();
 
   StoryCharacter? findCharacter(String id) {
     for (final c in characters) {
@@ -1657,6 +2006,8 @@ class StoryboardProject {
     List<StoryLocation>? locations,
     List<StoryProp>? props,
     List<StoryCatchphrase>? catchphrases,
+    List<ViralFormula>? viralFormulas,
+    List<StoryInspiration>? inspirations,
     List<StoryEpisode>? episodes,
   }) {
     return StoryboardProject(
@@ -1682,6 +2033,8 @@ class StoryboardProject {
       locations: locations ?? this.locations,
       props: props ?? this.props,
       catchphrases: catchphrases ?? this.catchphrases,
+      viralFormulas: viralFormulas ?? this.viralFormulas,
+      inspirations: inspirations ?? this.inspirations,
       episodes: episodes ?? this.episodes,
     );
   }
@@ -1709,6 +2062,10 @@ class StoryboardProject {
         'characters': characters.map((c) => c.toLocalMap()).toList(),
         'locations': locations.map((l) => l.toLocalMap()).toList(),
         'props': props.map((p) => p.toMap()).toList(),
+        if (viralFormulas.isNotEmpty)
+          'viral_formulas': viralFormulas.map((f) => f.toMap()).toList(),
+        if (inspirations.isNotEmpty)
+          'inspirations': inspirations.map((i) => i.toMap()).toList(),
         'episodes': episodes.map((e) => e.toLocalMap()).toList(),
       };
 
@@ -1746,6 +2103,28 @@ class StoryboardProject {
     final parsedCatch = parseList(rawCatch, StoryCatchphrase.fromMap);
     parsedCatch.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
+    dynamic rawFormulas = map['viral_formulas_json'] ?? map['viral_formulas'];
+    if (rawFormulas is String && rawFormulas.isNotEmpty) {
+      try {
+        rawFormulas = jsonDecode(rawFormulas);
+      } catch (_) {
+        rawFormulas = null;
+      }
+    }
+    final parsedFormulas = parseList(rawFormulas, ViralFormula.fromMap);
+    parsedFormulas.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    dynamic rawInsp = map['inspirations_json'] ?? map['inspirations'];
+    if (rawInsp is String && rawInsp.isNotEmpty) {
+      try {
+        rawInsp = jsonDecode(rawInsp);
+      } catch (_) {
+        rawInsp = null;
+      }
+    }
+    final parsedInsp = parseList(rawInsp, StoryInspiration.fromMap);
+    parsedInsp.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
     return StoryboardProject(
       id: map['id'] as String,
       title: (map['title'] ?? 'Proyecto sin título') as String,
@@ -1768,6 +2147,8 @@ class StoryboardProject {
       locations: locs,
       props: prps,
       catchphrases: parsedCatch,
+      viralFormulas: parsedFormulas,
+      inspirations: parsedInsp,
       episodes: eps,
     );
   }

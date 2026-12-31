@@ -352,13 +352,19 @@ class AgentOrchestrator extends ChangeNotifier {
     final formulaHint = hasOpeningFormulas
         ? '\nAprovecha las fórmulas de "Apertura / Gancho" definidas en la Identidad Verbal de la Biblia (adaptando los [huecos] al conflicto del capítulo sin copiar literal).'
         : '';
+    final viralFormulaHint = project.activeViralFormulas.isNotEmpty
+        ? '\nOBLIGATORIO — FÓRMULAS VIRALES ACTIVAS: Cada idea propuesta debe estructurarse explícitamente siguiendo las Fórmulas Virales activas en la Biblia (cumpliendo cada bloque — por ejemplo: Un Mundo, Una Norma, Un Peligro — y adaptando su gancho de apertura).'
+        : '';
+    final inspHint = project.activeInspirations.isNotEmpty
+        ? '\nINSPIRACIONES ACTIVAS: Canaliza el ritmo, la energía y la imaginación de las Inspiraciones/Referentes activos en la Biblia (sin copiar nombres ni personajes con derechos de autor).'
+        : '';
     final userPrompt = '''
 $compactBible
 
 $memory
 
 EPISODIO ACTUAL: Ep.${episode.episodeNumber} "${episode.title}"
-PETICIÓN / SEMILLA DEL CREADOR: ${seedPrompt.trim().isEmpty ? 'Propón 5 ideas frescas y adictivas coherentes con la Biblia y sin repetir episodios previos.' : seedPrompt.trim()}$formulaHint
+PETICIÓN / SEMILLA DEL CREADOR: ${seedPrompt.trim().isEmpty ? 'Propón 5 ideas frescas y adictivas coherentes con la Biblia y sin repetir episodios previos.' : seedPrompt.trim()}$formulaHint$viralFormulaHint$inspHint
 
 Devuelve ÚNICAMENTE JSON válido con este formato exacto:
 {
@@ -466,7 +472,7 @@ $compactBible
 IDEAS A EVALUAR:
 ${ideasJson.map((m) => '#${m['index']}: ${m['title']} — ${m['premise']} | Conflicto: ${m['main_conflict']} | Giro: ${m['hook_twist']}').join('\n')}
 
-Evalúa cada idea (0-100) según: gancho inicial, ritmo para 5 actos con cliffhangers, aprovechamiento natural de la Identidad Verbal / fórmulas de la Biblia (sin sonar forzado), coherencia y viabilidad visual en Video IA (sin mutaciones complejas). Marca las 2 mejores con "recommended": true.
+Evalúa cada idea (0-100) según: gancho inicial, cumplimiento de las Fórmulas Virales activas en la Biblia (ej. Un Mundo / Una Norma / Un Peligro), sintonía con el ritmo y energía de las Inspiraciones/Referentes activos, ritmo para actos con cliffhangers, aprovechamiento natural de la Identidad Verbal (sin sonar forzado), coherencia y viabilidad visual en 3D/Video IA. Marca las 2 mejores con "recommended": true.
 Devuelve SOLO JSON exacto:
 {
   "evaluations": [
@@ -584,18 +590,24 @@ Devuelve SOLO JSON exacto:
     final verbalRule = requiredCps.isNotEmpty && singleActToRegenerate == null
         ? '\nREGLA DE IDENTIDAD VERBAL: Integra de forma natural en el diálogo o voz en off de AL MENOS 1 beat/escena cada frase/fórmula marcada como OBLIGATORIA en la Biblia (adaptando los [huecos] al capítulo; NO las repitas mecánicamente en todas las escenas).'
         : '';
+    final viralFormulaRule = project.activeViralFormulas.isNotEmpty
+        ? '\nREGLA DE FÓRMULA VIRAL ACTIVA: Abre el Acto I usando/adaptando el Gancho de Apertura de la Fórmula Viral activa (ej. "En este pueblo/ciudad/mundo/escuela...") y asegúrate de desarrollar claramente TODOS los bloques de la fórmula (ej. Un Mundo → Una Norma → Un Peligro) respetando sus reglas de ritmo.'
+        : '';
+    final inspRule = project.activeInspirations.isNotEmpty
+        ? '\nREGLA DE RITMO E INSPIRACIÓN: Adopta el pacing, energía, nivel de aventura y tono de las Inspiraciones activas en la Biblia (ej. ritmo frenético/juguetón si aplica), manteniendo personajes e historia 100% originales.'
+        : '';
     final singleActInstruction = singleActToRegenerate != null
         ? '''
 MODO REGENERACIÓN DE UN SOLO ACTO (ahorro de tokens):
 Reescribe ÚNICAMENTE el Acto ${singleActToRegenerate.actNumber} ("${singleActToRegenerate.title}").
-Devuelve el array "acts" con ese único acto (act_number: ${singleActToRegenerate.actNumber}) y 2-3 beats detallados.
+Devuelve el array "acts" con ese único acto (act_number: ${singleActToRegenerate.actNumber}) y 2-3 beats detallados.$viralFormulaRule$inspRule
 '''
         : '''
 Construye exactamente $actCount ACTOS siguiendo el estilo narrativo episódico definido:
 - Acto I: Presenta el conflicto principal del episodio y pone en marcha las subtramas.
 - Actos II, III y IV (si hay 5 actos): Desarrollan la investigación/pruebas, complican los problemas y elevan la tensión. Cada acto termina con un giro o cliffhanger menor.
 - Último Acto (Acto V o IV): Contiene el clímax del episodio, resuelve la trama semanal y deja una puerta abierta/gancho al siguiente capítulo.
-Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).$verbalRule
+Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).$verbalRule$viralFormulaRule$inspRule
 ''';
 
     final userPrompt = '''
@@ -855,6 +867,7 @@ Reglas:
 - Usa camera_move de esta lista: ${StoryConstants.cameraMoves.join(', ')}.
 - Usa aspect_ratio de esta lista: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16 (predeterminado: ${project.defaultAspectRatio}).
 - Incluye "beat_id" exacto cuando la escena venga de un beat.
+- RITMO E INSPIRACIONES: Ajusta la duración de cada plano, el dinamismo de cámara y la energía visual al ritmo de las Fórmulas Virales e Inspiraciones activas en la Biblia (si la inspiración es ágil/aventurera, prioriza cortes dinámicos de 2.5–4.5s y acción visual constante).
 - ESTADO BASE vs MODIFICADORES TEMPORALES: Usa la ficha de cada personaje como estado base. Si la trama o el beat introduce un cambio pasajero (suciedad, envejecimiento, disfraz, golpe/chichón, efecto/poder temporal), rellena "temporary_modifiers" y mantén esa continuidad en escenas siguientes hasta que el personaje vuelva a su estado base (entonces déjalo vacío "").
 
 Devuelve SOLO JSON válido:

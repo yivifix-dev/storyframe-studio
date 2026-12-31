@@ -296,6 +296,396 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
     );
   }
 
+  Future<void> _editViralFormulaDialog([ViralFormula? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final hookCtrl = TextEditingController(text: existing?.openingHook ?? '');
+    final pacingCtrl =
+        TextEditingController(text: existing?.pacingAndRules ?? '');
+    bool isActive = existing?.isActive ?? true;
+
+    final initialParts = (existing != null && existing.parts.isNotEmpty)
+        ? existing.parts
+        : const [
+            ViralFormulaPart(
+              label: '1. Un Mundo',
+              description:
+                  'Presenta el pueblo, ciudad, mundo o escuela con su rasgo único.',
+            ),
+            ViralFormulaPart(
+              label: '2. Una Norma',
+              description:
+                  'Define la regla absurda o estricta que todos deben cumplir.',
+            ),
+            ViralFormulaPart(
+              label: '3. Un Peligro',
+              description:
+                  'Qué amenaza concreta se desata si alguien rompe la norma.',
+            ),
+          ];
+
+    final partRows = initialParts
+        .map((p) => (
+              label: TextEditingController(text: p.label),
+              desc: TextEditingController(text: p.description),
+            ))
+        .toList();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null
+              ? 'Nueva Fórmula Viral de Video'
+              : 'Editar Fórmula Viral'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 560,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    key: const Key('input_viral_formula_name'),
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre de la fórmula viral',
+                      hintText:
+                          'Ej. Fórmula de 3 Partes: Un Mundo · Una Norma · Un Peligro',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: hookCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Gancho / Frase de apertura (primeros 3s)',
+                      hintText:
+                          'Ej. En este [pueblo / ciudad / mundo / escuela], nunca [regla]...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Bloques / Partes de la fórmula:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          setLocal(() {
+                            partRows.add((
+                              label: TextEditingController(
+                                  text: '${partRows.length + 1}. Nueva Parte'),
+                              desc: TextEditingController(),
+                            ));
+                          });
+                        },
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Añadir parte'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ...partRows.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final row = entry.value;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: Theme.of(ctx).colorScheme.outlineVariant),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: row.label,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Nombre de la parte',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              if (partRows.length > 1) ...[
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: 'Quitar parte',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () =>
+                                      setLocal(() => partRows.removeAt(idx)),
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 18,
+                                      color: Theme.of(ctx).colorScheme.error),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: row.desc,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Qué debe ocurrir en esta parte',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: pacingCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Reglas de ritmo / duración / cierre',
+                      hintText:
+                          'Ej. Gancho en 3s, 1 solo peligro principal, giro final compartible.',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'Activa para los Agentes IA',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Los Agentes 1, 2, 3 y 4 estructurarán el episodio siguiendo esta fórmula.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: isActive,
+                    onChanged: (v) => setLocal(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final parts = partRows
+                    .where((r) =>
+                        r.label.text.trim().isNotEmpty ||
+                        r.desc.text.trim().isNotEmpty)
+                    .map((r) => ViralFormulaPart(
+                          label: r.label.text.trim().isEmpty
+                              ? 'Parte'
+                              : r.label.text.trim(),
+                          description: r.desc.text.trim(),
+                        ))
+                    .toList();
+                if (existing == null) {
+                  widget.controller.addViralFormula(
+                    name: nameCtrl.text,
+                    openingHook: hookCtrl.text,
+                    parts: parts,
+                    pacingAndRules: pacingCtrl.text,
+                    isActive: isActive,
+                  );
+                } else {
+                  widget.controller.updateViralFormula(
+                    existing.copyWith(
+                      name: nameCtrl.text.trim().isEmpty
+                          ? existing.name
+                          : nameCtrl.text.trim(),
+                      openingHook: hookCtrl.text.trim(),
+                      parts: parts,
+                      pacingAndRules: pacingCtrl.text.trim(),
+                      isActive: isActive,
+                    ),
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editInspirationDialog([StoryInspiration? existing]) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final pacingCtrl = TextEditingController(text: existing?.pacingNotes ?? '');
+    final toneCtrl =
+        TextEditingController(text: existing?.toneAndWorldNotes ?? '');
+    final avoidCtrl = TextEditingController(text: existing?.avoidNotes ?? '');
+    String category = StoryInspiration.categories.contains(existing?.category)
+        ? existing!.category
+        : StoryInspiration.categories.first;
+    bool isActive = existing?.isActive ?? true;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null
+              ? 'Nueva Inspiración / Referente'
+              : 'Editar Inspiración'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 540,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          key: const Key('input_inspiration_title'),
+                          controller: titleCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Obra, película, serie o canal referente',
+                            hintText:
+                                'Ej. Las Aventuras de Sharkboy y Lavagirl',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: category,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Tipo',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: StoryInspiration.categories
+                              .map((c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Text(c,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12.5)),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setLocal(() => category = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pacingCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Qué tomar de su RITMO y energía',
+                      hintText:
+                          'Ej. Ritmo frenético de aventura infantil, obstáculos nuevos cada pocos segundos, cero pausas aburridas...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: toneCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Qué tomar de su TONO, humor y mundo',
+                      hintText:
+                          'Ej. Mundos imaginarios literales (tipo Planeta Drool), héroes con poderes opuestos, villano cómico teatral...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: avoidCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Qué NO copiar (límites de originalidad)',
+                      hintText:
+                          'Ej. No copiar personajes ni nombres con copyright; solo absorber su ritmo y chispa creativa.',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'Activa para los Agentes IA',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Los Agentes de Guión, Crítica y Storyboard imitarán este ritmo y energía.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: isActive,
+                    onChanged: (v) => setLocal(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (existing == null) {
+                  widget.controller.addInspiration(
+                    title: titleCtrl.text,
+                    category: category,
+                    pacingNotes: pacingCtrl.text,
+                    toneAndWorldNotes: toneCtrl.text,
+                    avoidNotes: avoidCtrl.text,
+                    isActive: isActive,
+                  );
+                } else {
+                  widget.controller.updateInspiration(
+                    existing.copyWith(
+                      title: titleCtrl.text.trim().isEmpty
+                          ? existing.title
+                          : titleCtrl.text.trim(),
+                      category: category,
+                      pacingNotes: pacingCtrl.text.trim(),
+                      toneAndWorldNotes: toneCtrl.text.trim(),
+                      avoidNotes: avoidCtrl.text.trim(),
+                      isActive: isActive,
+                    ),
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _uploadRefImage(
     Future<void> Function(
       Uint8List bytes, {
@@ -1903,6 +2293,511 @@ class _ProjectBibleViewState extends State<ProjectBibleView> {
                                       ),
                                     ],
                                   ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // VIRAL FORMULAS SECTION (FOR AI AGENTS)
+              Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: cs.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.bolt_rounded,
+                                  color: Color(0xFFD97706)),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Fórmulas Virales de Video (Para Agentes IA)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 15),
+                              ),
+                            ],
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const Key('btn_add_viral_formula'),
+                            onPressed: () => _editViralFormulaDialog(),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Nueva Fórmula Viral',
+                                style: TextStyle(fontSize: 12.5)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Define estructuras virales probadas (ej. Un Mundo · Una Norma · Un Peligro). Si descubres otra fórmula viral, agrégala aquí y activa o pausa las que quieres que obedezcan los Agentes IA.',
+                        style: TextStyle(
+                            fontSize: 12.5, color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 10),
+                      // 1-click Viral Formula Presets
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Plantillas 1-clic:',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          ...ViralFormula.builtInPresets(
+                            projectId: proj.id,
+                            nextId: () => '',
+                          ).map((preset) {
+                            final alreadyAdded = proj.viralFormulas.any(
+                              (f) =>
+                                  f.name.trim().toLowerCase() ==
+                                  preset.name.trim().toLowerCase(),
+                            );
+                            return ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                alreadyAdded
+                                    ? Icons.check_circle_outline
+                                    : Icons.add_circle_outline,
+                                size: 15,
+                                color: alreadyAdded
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFFD97706),
+                              ),
+                              label: Text(
+                                preset.name.split(':').first,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              onPressed: () {
+                                widget.controller
+                                    .addViralFormulaFromPreset(preset);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Fórmula "${preset.name}" añadida y activada para los Agentes IA.',
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          }),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (proj.viralFormulas.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            'Aún no hay fórmulas virales en este proyecto. Pulsa una plantilla rápida arriba (ej. "Fórmula de 3 Partes") o crea la tuya con "+ Nueva Fórmula Viral".',
+                            style: TextStyle(
+                                fontSize: 12.5, color: cs.onSurfaceVariant),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: proj.viralFormulas.map((formula) {
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: formula.isActive
+                                    ? const Color(0xFFD97706)
+                                        .withValues(alpha: 0.06)
+                                    : cs.surfaceContainerHighest
+                                        .withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: formula.isActive
+                                      ? const Color(0xFFD97706)
+                                          .withValues(alpha: 0.45)
+                                      : cs.outlineVariant,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          formula.name,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            decoration: formula.isActive
+                                                ? null
+                                                : TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                      ),
+                                      Switch(
+                                        value: formula.isActive,
+                                        onChanged: (_) => widget.controller
+                                            .toggleViralFormulaActive(
+                                                formula.id),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Editar fórmula',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () =>
+                                            _editViralFormulaDialog(formula),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 16),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Eliminar fórmula',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => widget.controller
+                                            .deleteViralFormula(formula.id),
+                                        icon: Icon(Icons.delete_outline,
+                                            size: 16, color: cs.error),
+                                      ),
+                                    ],
+                                  ),
+                                  if (formula.openingHook.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: cs.surface,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                            color: cs.outlineVariant),
+                                      ),
+                                      child: Text(
+                                        'Gancho: «${formula.openingHook.trim()}»',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  if (formula.parts.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    ...formula.parts.map((part) => Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 4),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFD97706)
+                                                      .withValues(alpha: 0.14),
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: Text(
+                                                  part.label,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFFB45309),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  part.description,
+                                                  style: const TextStyle(
+                                                      fontSize: 12),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )),
+                                  ],
+                                  if (formula.pacingAndRules
+                                      .trim()
+                                      .isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Ritmo: ${formula.pacingAndRules.trim()}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // CREATIVE INSPIRATIONS & REFERENCES SECTION (PACING, TONE, WORLD)
+              Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: cs.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.movie_filter_rounded,
+                                  color: Color(0xFF7C3AED)),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Inspiraciones y Referentes (Ritmo, Tono y Universo)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 15),
+                              ),
+                            ],
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const Key('btn_add_inspiration'),
+                            onPressed: () => _editInspirationDialog(),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Nueva Inspiración',
+                                style: TextStyle(fontSize: 12.5)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Indica películas, series o canales de donde se inspira tu proyecto (ej. el ritmo aventurero e imaginación de Sharkboy y Lavagirl). Los Agentes IA adoptarán esa energía y velocidad de cortes manteniendo personajes originales.',
+                        style: TextStyle(
+                            fontSize: 12.5, color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 10),
+                      // 1-click Inspiration Presets
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Referentes 1-clic:',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          ...StoryInspiration.builtInPresets(
+                            projectId: proj.id,
+                            nextId: () => '',
+                          ).map((preset) {
+                            final alreadyAdded = proj.inspirations.any(
+                              (i) =>
+                                  i.title.trim().toLowerCase() ==
+                                  preset.title.trim().toLowerCase(),
+                            );
+                            return ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                alreadyAdded
+                                    ? Icons.check_circle_outline
+                                    : Icons.add_circle_outline,
+                                size: 15,
+                                color: alreadyAdded
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFF7C3AED),
+                              ),
+                              label: Text(
+                                preset.title.replaceAll('Las Aventuras de ', ''),
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              onPressed: () {
+                                widget.controller
+                                    .addInspirationFromPreset(preset);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Inspiración "${preset.title}" añadida y activada para los Agentes IA.',
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          }),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (proj.inspirations.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Text(
+                            'Sin referentes activos aún. Agrega "Sharkboy y Lavagirl" con 1 clic arriba o registra cualquier película/serie que inspire el ritmo de tus videos.',
+                            style: TextStyle(
+                                fontSize: 12.5, color: cs.onSurfaceVariant),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: proj.inspirations.map((ins) {
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: ins.isActive
+                                    ? const Color(0xFF7C3AED)
+                                        .withValues(alpha: 0.06)
+                                    : cs.surfaceContainerHighest
+                                        .withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: ins.isActive
+                                      ? const Color(0xFF7C3AED)
+                                          .withValues(alpha: 0.45)
+                                      : cs.outlineVariant,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF7C3AED)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          ins.category,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF6D28D9),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          ins.title,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            decoration: ins.isActive
+                                                ? null
+                                                : TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                      ),
+                                      Switch(
+                                        value: ins.isActive,
+                                        onChanged: (_) => widget.controller
+                                            .toggleInspirationActive(ins.id),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Editar inspiración',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () =>
+                                            _editInspirationDialog(ins),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 16),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Eliminar inspiración',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => widget.controller
+                                            .deleteInspiration(ins.id),
+                                        icon: Icon(Icons.delete_outline,
+                                            size: 16, color: cs.error),
+                                      ),
+                                    ],
+                                  ),
+                                  if (ins.pacingNotes.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Ritmo: ${ins.pacingNotes.trim()}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ],
+                                  if (ins.toneAndWorldNotes
+                                      .trim()
+                                      .isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Tono / Mundo: ${ins.toneAndWorldNotes.trim()}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                  if (ins.avoidNotes.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Originalidad: ${ins.avoidNotes.trim()}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontStyle: FontStyle.italic,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             );
