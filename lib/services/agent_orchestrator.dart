@@ -552,8 +552,80 @@ Devuelve SOLO JSON exacto:
   }
 
   // ---------------------------------------------------------------------------
-  // AGENT 3: EPISODIC SCREENWRITER (5-ACT STRUCTURE + ESCALETA + LITERARY SCRIPT)
+  // AGENT 3: EPISODIC SCREENWRITER (2-PHASE FAST ACT-BY-ACT GENERATION)
   // ---------------------------------------------------------------------------
+  StoryAct _parseActFromMap({
+    required Map<String, dynamic> aMap,
+    required int fallbackActNum,
+    required String? forcedActId,
+    required StoryEpisode episode,
+    required StoryboardProject project,
+    required Set<String> validCharIds,
+    required Set<String> validLocIds,
+  }) {
+    final actNum = (aMap['act_number'] as num?)?.toInt() ?? fallbackActNum;
+    final actId = forcedActId ?? _uuid.v4();
+    final rawBeats = (aMap['beats'] as List?) ?? const [];
+    final parsedBeats = <StoryBeat>[];
+    for (int bIdx = 0; bIdx < rawBeats.length; bIdx++) {
+      final bMap = rawBeats[bIdx];
+      if (bMap is! Map<String, dynamic>) continue;
+      final locRaw = bMap['location_id']?.toString();
+      final charsRaw = ((bMap['character_ids'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where(validCharIds.contains)
+          .toList();
+      final comp = (bMap['ai_complexity'] ?? 'Normal').toString();
+      parsedBeats.add(
+        StoryBeat(
+          id: _uuid.v4(),
+          actId: actId,
+          episodeId: episode.id,
+          projectId: project.id,
+          position: bIdx,
+          title: (bMap['title'] ?? 'Beat ${bIdx + 1}').toString(),
+          actionSummary: (bMap['action_summary'] ?? '').toString(),
+          narrativeProse: (bMap['narrative_prose'] ?? '').toString(),
+          dialogueText: (bMap['dialogue_text'] ?? '').toString(),
+          sfxNotes: (bMap['sfx_notes'] ?? '').toString(),
+          twistOrEmotion: (bMap['twist_or_emotion'] ?? '').toString(),
+          temporaryModifiers: (bMap['temporary_modifiers'] ?? '').toString(),
+          estimatedDurationSec:
+              ((bMap['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0)
+                  .clamp(2.0, 60.0),
+          aiComplexity: StoryConstants.aiComplexities.contains(comp)
+              ? comp
+              : 'Normal',
+          locationId:
+              (locRaw != null && validLocIds.contains(locRaw)) ? locRaw : null,
+          characterIds: charsRaw,
+        ),
+      );
+    }
+
+    final actComp = (aMap['ai_complexity'] ?? 'Normal').toString();
+    return StoryAct(
+      id: actId,
+      episodeId: episode.id,
+      projectId: project.id,
+      actNumber: actNum,
+      title: (aMap['title'] ?? 'Acto ${StoryConstants.romanNumeral(actNum)}')
+          .toString(),
+      dramaticFunction: (aMap['dramatic_function'] ?? '').toString(),
+      objective: (aMap['objective'] ?? '').toString(),
+      cliffhangerHook: (aMap['cliffhanger_hook'] ?? '').toString(),
+      targetDurationSec:
+          ((aMap['target_duration_sec'] as num?)?.toDouble() ?? 24.0)
+              .clamp(8.0, 300.0),
+      aiComplexity: StoryConstants.aiComplexities.contains(actComp)
+          ? actComp
+          : 'Normal',
+      colorHex: StoryConstants.actPaletteHexes[
+          (actNum - 1) % StoryConstants.actPaletteHexes.length],
+      beats: parsedBeats,
+    );
+  }
+
   Future<({List<StoryAct> acts, String continuitySummary, String episodeTitle})>
       runScreenwriter({
     required StoryboardProject project,
@@ -564,12 +636,14 @@ Devuelve SOLO JSON exacto:
     const stage = AgentStageId.screenwriter;
     final route = gemini.config.resolveStage(stage);
     final model = route.model;
-    final modelTag =
+    final profileLabel = route.profile?.name ?? 'API';
+    String effectiveModelTag =
         route.profile != null ? '${route.profile!.name} · $model' : model;
     _statuses[stage] = AgentStepStatus.running;
+    _cancelRequested = false;
     _currentActivity = singleActToRegenerate != null
-        ? 'Agente 3 (Guionista) reescribiendo ${singleActToRegenerate.shortLabel} vía ${route.profile?.name ?? "API"}...'
-        : 'Agente 3 (Guionista) escribiendo ${project.defaultActCount} Actos vía ${route.profile?.name ?? "API"}...';
+        ? 'Agente 3 (Guionista) reescribiendo ${singleActToRegenerate.shortLabel} vía $profileLabel...'
+        : 'Agente 3 (Guionista) armando escaleta de ${project.defaultActCount} Actos vía $profileLabel...';
     notifyListeners();
 
     final compactBible = GeminiService.buildCompactBible(project);
@@ -587,30 +661,29 @@ Devuelve SOLO JSON exacto:
     final requiredCps = project.activeCatchphrases
         .where((c) => c.isRequiredPerEpisode)
         .toList();
-    final verbalRule = requiredCps.isNotEmpty && singleActToRegenerate == null
-        ? '\nREGLA DE IDENTIDAD VERBAL: Integra de forma natural en el diálogo o voz en off de AL MENOS 1 beat/escena cada frase/fórmula marcada como OBLIGATORIA en la Biblia (adaptando los [huecos] al capítulo; NO las repitas mecánicamente en todas las escenas).'
+    final verbalRule = requiredCps.isNotEmpty
+        ? '\nREGLA DE IDENTIDAD VERBAL: Integra de forma natural en el diálogo o voz en off las frases/fórmulas OBLIGATORIAS de la Biblia (adaptando [huecos], sin repetirlas en todas las escenas).'
         : '';
     final viralFormulaRule = project.activeViralFormulas.isNotEmpty
-        ? '\nREGLA DE FÓRMULA VIRAL ACTIVA: Abre el Acto I usando/adaptando el Gancho de Apertura de la Fórmula Viral activa (ej. "En este pueblo/ciudad/mundo/escuela...") y asegúrate de desarrollar claramente TODOS los bloques de la fórmula (ej. Un Mundo → Una Norma → Un Peligro) respetando sus reglas de ritmo.'
+        ? '\nREGLA DE FÓRMULA VIRAL ACTIVA: Abre el Acto I usando/adaptando el Gancho de Apertura de la Fórmula Viral activa (ej. "En este pueblo/ciudad/mundo/escuela...") y desarrolla TODOS los bloques de la fórmula (ej. Un Mundo → Una Norma → Un Peligro) respetando sus reglas de ritmo.'
         : '';
     final inspRule = project.activeInspirations.isNotEmpty
-        ? '\nREGLA DE RITMO E INSPIRACIÓN: Adopta el pacing, energía, nivel de aventura y tono de las Inspiraciones activas en la Biblia (ej. ritmo frenético/juguetón si aplica), manteniendo personajes e historia 100% originales.'
+        ? '\nREGLA DE RITMO E INSPIRACIÓN: Adopta el pacing, energía, nivel de aventura y tono de las Inspiraciones activas en la Biblia, manteniendo personajes e historia 100% originales.'
         : '';
-    final singleActInstruction = singleActToRegenerate != null
-        ? '''
-MODO REGENERACIÓN DE UN SOLO ACTO (ahorro de tokens):
-Reescribe ÚNICAMENTE el Acto ${singleActToRegenerate.actNumber} ("${singleActToRegenerate.title}").
-Devuelve el array "acts" con ese único acto (act_number: ${singleActToRegenerate.actNumber}) y 2-3 beats detallados.$viralFormulaRule$inspRule
-'''
-        : '''
-Construye exactamente $actCount ACTOS siguiendo el estilo narrativo episódico definido:
-- Acto I: Presenta el conflicto principal del episodio y pone en marcha las subtramas.
-- Actos II, III y IV (si hay 5 actos): Desarrollan la investigación/pruebas, complican los problemas y elevan la tensión. Cada acto termina con un giro o cliffhanger menor.
-- Último Acto (Acto V o IV): Contiene el clímax del episodio, resuelve la trama semanal y deja una puerta abierta/gancho al siguiente capítulo.
-Cada acto debe incluir 2 a 3 Beats concretos (Escaleta + Guión literario + Diálogo + SFX).$verbalRule$viralFormulaRule$inspRule
-''';
 
-    final userPrompt = '''
+    final validCharIds = project.characters.map((c) => c.id).toSet();
+    final validLocIds = project.locations.map((l) => l.id).toSet();
+    const systemPrompt =
+        'Eres un Guionista Jefe de series episódicas animadas y video 3D/IA. Escribes en español con ritmo visual cinematográfico, diálogos ágiles y cero relleno. Respetas la Biblia del Proyecto y manejas variaciones temporales de personajes con coherencia. Devuelve SOLO JSON válido y conciso.';
+
+    String lastPromptSnapshot = '';
+
+    try {
+      // -----------------------------------------------------------------------
+      // MODE A: SINGLE-ACT REWRITE (1 fast compact call)
+      // -----------------------------------------------------------------------
+      if (singleActToRegenerate != null) {
+        final singlePrompt = '''
 $compactBible
 
 $memory
@@ -618,32 +691,33 @@ $memory
 IDEA APROBADA DEL EPISODIO:
 $ideaBlock
 
-$singleActInstruction
+MODO REGENERACIÓN DE UN SOLO ACTO:
+Reescribe ÚNICAMENTE el Acto ${singleActToRegenerate.actNumber} ("${singleActToRegenerate.title}") con 2 a 3 beats concretos (Escaleta + Guión literario + Diálogo + SFX).$viralFormulaRule$inspRule
 
-Usa ÚNICAMENTE los character_ids y location_id exactos listados en la Biblia cuando corresponda.
-REGLA DE ESTADO BASE Y MODIFICADORES TEMPORALES: La ficha de cada personaje en la Biblia representa su ESTADO BASE / NEUTRO. Si un giro de la trama exige una variación pasajera (ej. envejecer, ensuciarse, usar disfraz, sufrir un golpe/chichón o efecto de poder temporal), regístrala explícitamente en "temporary_modifiers" del beat (y mantenla en los beats siguientes hasta que la trama lo devuelva a su estado base; si está normal, déjalo vacío "").
-Devuelve SOLO JSON válido con este esquema exacto:
+Usa ÚNICAMENTE los character_ids y location_id exactos listados en la Biblia.
+REGLA DE ESTADO BASE Y MODIFICADORES TEMPORALES: Si la trama exige una variación pasajera (suciedad, disfraz, golpe, efecto temporal), regístrala en "temporary_modifiers" (si está normal, déjalo "").
+Devuelve SOLO JSON válido:
 {
-  "episode_title": "Título sugerido del episodio",
-  "continuity_summary": "Resumen compacto de máx 120 palabras de qué ocurre, qué cambia en los personajes y el gancho final (para memoria del próximo episodio)",
+  "episode_title": "${episode.title}",
+  "continuity_summary": "${episode.continuitySummary}",
   "acts": [
     {
-      "act_number": 1,
-      "title": "Acto I · Nombre evocador",
+      "act_number": ${singleActToRegenerate.actNumber},
+      "title": "Acto ${StoryConstants.romanNumeral(singleActToRegenerate.actNumber)} · Nombre evocador",
       "dramatic_function": "Función dramática del acto",
-      "objective": "Objetivo concreto de este tramo",
-      "cliffhanger_hook": "Giro o gancho con el que cierra este acto",
-      "target_duration_sec": 24,
+      "objective": "Objetivo concreto",
+      "cliffhanger_hook": "Giro o gancho de cierre",
+      "target_duration_sec": ${singleActToRegenerate.targetDurationSec.round()},
       "ai_complexity": "Normal",
       "beats": [
         {
-          "title": "Título corto del beat",
-          "action_summary": "Resumen de escaleta en 1-2 frases",
-          "narrative_prose": "Desarrollo literario visual del beat (qué se ve y siente)",
-          "dialogue_text": "PERSONAJE: Línea de diálogo o Voz en off",
-          "sfx_notes": "Sonido ambiente, efectos o música",
-          "twist_or_emotion": "Emoción o micro-giro del beat",
-          "temporary_modifiers": "Vacío '' si los personajes están en estado base, o cambio visual/físico temporal en este beat (ej. 'Voly manchado de lodo tras caer')",
+          "title": "Título corto",
+          "action_summary": "Escaleta en 1-2 frases",
+          "narrative_prose": "Desarrollo visual concreto (2-3 frases)",
+          "dialogue_text": "PERSONAJE: Línea de diálogo o V.O.",
+          "sfx_notes": "SFX / Música",
+          "twist_or_emotion": "Emoción o micro-giro",
+          "temporary_modifiers": "",
           "estimated_duration_sec": 8,
           "ai_complexity": "Normal",
           "location_id": null,
@@ -654,115 +728,255 @@ Devuelve SOLO JSON válido con este esquema exacto:
   ]
 }
 ''';
+        lastPromptSnapshot = singlePrompt;
 
-    try {
-      final res = await gemini.generateJson(
-        model: model,
-        profile: route.profile,
-        systemInstruction:
-            'Eres un Guionista Jefe de series episódicas animadas y video IA. Escribes en español con ritmo visual cinematográfico, diálogos naturales y cero relleno. Respetas la Biblia del Proyecto como referencia base y manejas variaciones temporales de personajes con coherencia. Devuelve SOLO JSON.',
-        userPrompt: userPrompt,
-        temperature: 0.72,
-      );
-
-      final map = res.data as Map<String, dynamic>;
-      final rawActs = (map['acts'] as List?) ?? const [];
-      final validCharIds = project.characters.map((c) => c.id).toSet();
-      final validLocIds = project.locations.map((l) => l.id).toSet();
-
-      final parsedActs = <StoryAct>[];
-      for (int i = 0; i < rawActs.length; i++) {
-        final aMap = rawActs[i];
-        if (aMap is! Map<String, dynamic>) continue;
-        final actNum = (aMap['act_number'] as num?)?.toInt() ?? (i + 1);
-        final actId = singleActToRegenerate?.id ?? _uuid.v4();
-        final rawBeats = (aMap['beats'] as List?) ?? const [];
-        final parsedBeats = <StoryBeat>[];
-        for (int bIdx = 0; bIdx < rawBeats.length; bIdx++) {
-          final bMap = rawBeats[bIdx];
-          if (bMap is! Map<String, dynamic>) continue;
-          final locRaw = bMap['location_id']?.toString();
-          final charsRaw = ((bMap['character_ids'] as List?) ?? const [])
-              .map((e) => e.toString())
-              .where(validCharIds.contains)
-              .toList();
-          final comp = (bMap['ai_complexity'] ?? 'Normal').toString();
-          parsedBeats.add(
-            StoryBeat(
-              id: _uuid.v4(),
-              actId: actId,
-              episodeId: episode.id,
-              projectId: project.id,
-              position: bIdx,
-              title: (bMap['title'] ?? 'Beat ${bIdx + 1}').toString(),
-              actionSummary: (bMap['action_summary'] ?? '').toString(),
-              narrativeProse: (bMap['narrative_prose'] ?? '').toString(),
-              dialogueText: (bMap['dialogue_text'] ?? '').toString(),
-              sfxNotes: (bMap['sfx_notes'] ?? '').toString(),
-              twistOrEmotion: (bMap['twist_or_emotion'] ?? '').toString(),
-              temporaryModifiers:
-                  (bMap['temporary_modifiers'] ?? '').toString(),
-              estimatedDurationSec:
-                  ((bMap['estimated_duration_sec'] as num?)?.toDouble() ?? 8.0)
-                      .clamp(2.0, 60.0),
-              aiComplexity: StoryConstants.aiComplexities.contains(comp)
-                  ? comp
-                  : 'Normal',
-              locationId:
-                  (locRaw != null && validLocIds.contains(locRaw)) ? locRaw : null,
-              characterIds: charsRaw,
-            ),
-          );
+        final res = await gemini.generateJson(
+          model: model,
+          profile: route.profile,
+          systemInstruction: systemPrompt,
+          userPrompt: singlePrompt,
+          temperature: 0.72,
+        );
+        if (res.modelUsed.isNotEmpty) {
+          effectiveModelTag = route.profile != null
+              ? '${route.profile!.name} · ${res.modelUsed}'
+              : res.modelUsed;
+        }
+        final map = res.data as Map<String, dynamic>;
+        final rawActs = (map['acts'] as List?) ?? const [];
+        final parsedActs = rawActs
+            .whereType<Map<String, dynamic>>()
+            .map((aMap) => _parseActFromMap(
+                  aMap: aMap,
+                  fallbackActNum: singleActToRegenerate.actNumber,
+                  forcedActId: singleActToRegenerate.id,
+                  episode: episode,
+                  project: project,
+                  validCharIds: validCharIds,
+                  validLocIds: validLocIds,
+                ))
+            .toList();
+        if (parsedActs.isEmpty) {
+          throw Exception('El Guionista no devolvió un acto válido.');
         }
 
-        final actComp = (aMap['ai_complexity'] ?? 'Normal').toString();
-        parsedActs.add(
-          StoryAct(
-            id: actId,
-            episodeId: episode.id,
-            projectId: project.id,
-            actNumber: actNum,
-            title: (aMap['title'] ??
-                    'Acto ${StoryConstants.romanNumeral(actNum)}')
-                .toString(),
-            dramaticFunction: (aMap['dramatic_function'] ?? '').toString(),
-            objective: (aMap['objective'] ?? '').toString(),
-            cliffhangerHook: (aMap['cliffhanger_hook'] ?? '').toString(),
-            targetDurationSec:
-                ((aMap['target_duration_sec'] as num?)?.toDouble() ?? 24.0)
-                    .clamp(8.0, 300.0),
-            aiComplexity: StoryConstants.aiComplexities.contains(actComp)
-                ? actComp
-                : 'Normal',
-            colorHex: StoryConstants.actPaletteHexes[
-                (actNum - 1) % StoryConstants.actPaletteHexes.length],
-            beats: parsedBeats,
-          ),
+        _statuses[stage] = gemini.config.pauseBetweenSteps
+            ? AgentStepStatus.waitingApproval
+            : AgentStepStatus.completed;
+        _statuses[AgentStageId.critic] = AgentStepStatus.completed;
+        _currentActivity =
+            'Agente 3 actualizó ${singleActToRegenerate.shortLabel} (${parsedActs.first.beats.length} beats).';
+        _log(
+          stage: stage,
+          agentLabel: 'Agente 3 · Guionista 5 Actos',
+          modelUsed: effectiveModelTag,
+          message: _currentActivity,
+          usage: res.usage,
+          contextSnapshot: singlePrompt,
+        );
+
+        return (
+          acts: parsedActs,
+          continuitySummary:
+              (map['continuity_summary'] ?? episode.continuitySummary)
+                  .toString()
+                  .trim(),
+          episodeTitle:
+              (map['episode_title'] ?? episode.title).toString().trim(),
         );
       }
 
-      if (parsedActs.isEmpty) {
-        throw Exception('El Guionista no devolvió actos válidos.');
+      // -----------------------------------------------------------------------
+      // MODE B: FULL EPISODE — PHASE 1 (FAST OUTLINE) + PHASE 2 (ACT-BY-ACT)
+      // Keeps every HTTP call compact (~6-15s) to prevent 120s timeouts!
+      // -----------------------------------------------------------------------
+      final perActSec =
+          (project.targetEpisodeDurationSec / actCount).round().clamp(10, 90);
+      final outlinePrompt = '''
+$compactBible
+
+$memory
+
+IDEA APROBADA DEL EPISODIO:
+$ideaBlock
+
+FASE 1 — ESCALETA MAESTRA EN $actCount ACTOS (RÁPIDA Y COMPACTA, SIN BEATS AÚN):
+- Acto I: Plantea el mundo/conflicto principal y arranca con gancho fuerte.
+- Actos intermedios: Complican el problema con obstáculos y giros/cliffhangers cortos.
+- Acto $actCount: Clímax del episodio, resolución y remate/gancho final.$verbalRule$viralFormulaRule$inspRule
+
+Devuelve SOLO JSON válido:
+{
+  "episode_title": "Título sugerido del episodio",
+  "continuity_summary": "Resumen compacto (máx 100 palabras) de qué ocurre y el gancho final",
+  "acts": [
+    {
+      "act_number": 1,
+      "title": "Acto I · Nombre evocador",
+      "dramatic_function": "Función dramática en 1 frase",
+      "objective": "Objetivo concreto en 1-2 frases",
+      "cliffhanger_hook": "Giro o gancho de cierre del acto",
+      "target_duration_sec": $perActSec,
+      "ai_complexity": "Normal"
+    }
+  ]
+}
+''';
+      lastPromptSnapshot = outlinePrompt;
+
+      final outlineRes = await gemini.generateJson(
+        model: model,
+        profile: route.profile,
+        systemInstruction: systemPrompt,
+        userPrompt: outlinePrompt,
+        temperature: 0.72,
+      );
+      TokenUsage totalUsage = outlineRes.usage;
+      String workingModel =
+          outlineRes.modelUsed.isNotEmpty ? outlineRes.modelUsed : model;
+      effectiveModelTag = route.profile != null
+          ? '${route.profile!.name} · $workingModel'
+          : workingModel;
+
+      final outlineMap = outlineRes.data as Map<String, dynamic>;
+      final rawOutlineActs = (outlineMap['acts'] as List?) ?? const [];
+      if (rawOutlineActs.isEmpty) {
+        throw Exception('El Guionista no devolvió la escaleta de actos.');
       }
 
-      final summary = (map['continuity_summary'] ?? '').toString().trim();
-      final epTitle = (map['episode_title'] ?? episode.title).toString().trim();
+      final epTitle =
+          (outlineMap['episode_title'] ?? episode.title).toString().trim();
+      final summary =
+          (outlineMap['continuity_summary'] ?? '').toString().trim();
+
+      final outlineRecap = rawOutlineActs
+          .whereType<Map<String, dynamic>>()
+          .map((a) =>
+              'Acto ${a['act_number']}: ${a['title']} — Objetivo: ${a['objective']} | Giro: ${a['cliffhanger_hook']}')
+          .join('\n');
+
+      // Phase 2: Write Beats Act-by-Act (fast compact calls + live UI progress)
+      final parsedActs = <StoryAct>[];
+      final previousActsRecap = <String>[];
+
+      for (int i = 0; i < rawOutlineActs.length; i++) {
+        if (_cancelRequested) break;
+        final rawAct = rawOutlineActs[i];
+        if (rawAct is! Map<String, dynamic>) continue;
+        final actNum = (rawAct['act_number'] as num?)?.toInt() ?? (i + 1);
+        final actLabel = 'Acto ${StoryConstants.romanNumeral(actNum)}';
+
+        _currentActivity =
+            'Agente 3 (Guionista) escribiendo $actLabel (${i + 1}/${rawOutlineActs.length}) vía $workingModel...';
+        notifyListeners();
+
+        final prevContext = previousActsRecap.isEmpty
+            ? 'Inicio absoluto del episodio.'
+            : previousActsRecap.join('\n');
+
+        final actPrompt = '''
+$compactBible
+
+EPISODIO: "$epTitle"
+ESCALETA GENERAL DEL EPISODIO:
+$outlineRecap
+
+LO QUE ACABA DE OCURRIR EN ACTOS ANTERIORES:
+$prevContext
+
+ESCRIBE ÚNICAMENTE LOS BEATS (2 a 3 beats concretos) DEL ACTO $actNum:
+- Título: ${rawAct['title']}
+- Función dramática: ${rawAct['dramatic_function']}
+- Objetivo: ${rawAct['objective']}
+- Gancho de cierre: ${rawAct['cliffhanger_hook']}
+- Duración meta: ${rawAct['target_duration_sec'] ?? perActSec}s
+${actNum == 1 ? viralFormulaRule : ''}$verbalRule$inspRule
+
+Usa ÚNICAMENTE los character_ids y location_id exactos de la Biblia.
+Mantén "narrative_prose" visual y ágil (2-3 frases por beat) y "temporary_modifiers" vacío "" si los personajes están en estado base.
+Devuelve SOLO JSON válido:
+{
+  "beats": [
+    {
+      "title": "Título corto del beat",
+      "action_summary": "Escaleta en 1 frase",
+      "narrative_prose": "Acción visual cinematográfica (2-3 frases)",
+      "dialogue_text": "PERSONAJE: Diálogo corto o Voz en off",
+      "sfx_notes": "SFX / Música",
+      "twist_or_emotion": "Emoción o micro-giro",
+      "temporary_modifiers": "",
+      "estimated_duration_sec": 8,
+      "ai_complexity": "Normal",
+      "location_id": null,
+      "character_ids": []
+    }
+  ]
+}
+''';
+        lastPromptSnapshot = actPrompt;
+
+        final actRes = await gemini.generateJson(
+          model: workingModel,
+          profile: route.profile,
+          systemInstruction: systemPrompt,
+          userPrompt: actPrompt,
+          temperature: 0.72,
+        );
+        totalUsage = totalUsage + actRes.usage;
+        if (actRes.modelUsed.isNotEmpty) {
+          workingModel = actRes.modelUsed;
+          effectiveModelTag = route.profile != null
+              ? '${route.profile!.name} · $workingModel'
+              : workingModel;
+        }
+
+        final actData = actRes.data as Map<String, dynamic>;
+        final mergedActMap = <String, dynamic>{
+          ...rawAct,
+          'beats': (actData['beats'] as List?) ?? const [],
+        };
+
+        final builtAct = _parseActFromMap(
+          aMap: mergedActMap,
+          fallbackActNum: actNum,
+          forcedActId: null,
+          episode: episode,
+          project: project,
+          validCharIds: validCharIds,
+          validLocIds: validLocIds,
+        );
+        parsedActs.add(builtAct);
+
+        final beatTitles = builtAct.beats
+            .map((b) => '${b.title}: ${b.actionSummary}')
+            .join(' -> ');
+        previousActsRecap.add('$actLabel: $beatTitles');
+      }
+
+      if (parsedActs.isEmpty) {
+        if (_cancelRequested) {
+          throw Exception('Generación detenida por el usuario.');
+        }
+        throw Exception('El Guionista no devolvió actos válidos.');
+      }
 
       _statuses[stage] = gemini.config.pauseBetweenSteps
           ? AgentStepStatus.waitingApproval
           : AgentStepStatus.completed;
       _statuses[AgentStageId.critic] = AgentStepStatus.completed;
-      _currentActivity = singleActToRegenerate != null
-          ? 'Agente 3 actualizó ${singleActToRegenerate.shortLabel} (${parsedActs.first.beats.length} beats).'
-          : 'Agente 3 generó ${parsedActs.length} actos y ${parsedActs.fold<int>(0, (s, a) => s + a.beats.length)} beats.';
+      final totalBeats =
+          parsedActs.fold<int>(0, (s, a) => s + a.beats.length);
+      _currentActivity = _cancelRequested
+          ? 'Agente 3 detenido (${parsedActs.length}/${rawOutlineActs.length} actos y $totalBeats beats guardados).'
+          : 'Agente 3 generó ${parsedActs.length} actos y $totalBeats beats.';
 
       _log(
         stage: stage,
         agentLabel: 'Agente 3 · Guionista 5 Actos',
-        modelUsed: modelTag,
+        modelUsed: effectiveModelTag,
         message: _currentActivity,
-        usage: res.usage,
-        contextSnapshot: userPrompt,
+        usage: totalUsage,
+        contextSnapshot: outlinePrompt,
       );
 
       return (
@@ -776,12 +990,14 @@ Devuelve SOLO JSON válido con este esquema exacto:
       _log(
         stage: stage,
         agentLabel: 'Agente 3 · Guionista 5 Actos',
-        modelUsed: modelTag,
+        modelUsed: effectiveModelTag,
         message: e.toString(),
-        contextSnapshot: userPrompt,
+        contextSnapshot: lastPromptSnapshot,
         isError: true,
       );
       rethrow;
+    } finally {
+      notifyListeners();
     }
   }
 

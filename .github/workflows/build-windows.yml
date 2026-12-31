@@ -56,22 +56,19 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.12.0
-          name: StoryFrame Studio v1.12.0 (Windows x64)
+          tag_name: v1.12.1
+          name: StoryFrame Studio v1.12.1 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.12.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.12.1 — Escritorio Windows (x64)
 
-            Novedades en v1.12.0 (**Fórmulas Virales e Inspiraciones de Ritmo en la Biblia para los Agentes IA**):
-            - **Fórmulas Virales de Video (Biblia → Agentes IA)**:
-              - Plantilla 1-clic **"Fórmula de 3 Partes: Un Mundo · Una Norma · Un Peligro"** (`«En este [pueblo / ciudad / mundo / escuela], nunca...»`), además de **Aura Reel (~80 palabras + Drop)** y **¿Qué pasaría si...? (Escalada en 3 Niveles)**.
-              - Botón **`+ Nueva Fórmula Viral`** para guardar cualquier nueva fórmula viral que descubras con bloques personalizables y activación/pausa instantánea.
-            - **Inspiraciones y Referentes (Ritmo, Tono y Universo)**:
-              - Plantilla 1-clic **"Las Aventuras de Sharkboy y Lavagirl (2005)"** (ritmo frenético aventurero infantil, mundos imaginarios literales y villano teatral/cómico sin copiar copyright), junto con **Gravity Falls / Hora de Aventura**, **Cortos de Pixar** y **Shorts Virales Roblox**.
-              - Botón **`+ Nueva Inspiración`** para agregar cualquier película, serie, juego o canal referente.
-            - **Inyección automática en los 4 Agentes IA**:
-              - **Agente 1 (Ideador)**, **Agente 2 (Crítico)**, **Agente 3 (Guionista)** y **Agente 4 (Director Storyboard)** leen automáticamente las fórmulas e inspiraciones activas para estructurar historias, diálogos y velocidad de cortes.
-            - Incluye todo el **Motor Blender 3D estilo Roblox** de v1.11.0 (`Render 3D`, `Render Episodio MP4` e `instalar_blender_windows.bat`).
+            Novedades en v1.12.1 (**Agente 3 Guionista Ultra-Resiliente: Adiós Timeouts y 503**):
+            - **Agente 3 (Guionista 5 Actos) en 2 Fases Rápidas (Acto por Acto)**:
+              - **Fase 1 (Escaleta rápida):** Arma la estructura de los 5 actos en ~5–10 segundos.
+              - **Fase 2 (Acto por Acto):** Genera los beats de cada acto en llamadas ligeras (~6–12s c/u) con continuidad acumulada, progreso en vivo (`Acto I (1/5)...`) y soporte real para el botón **Detener** conservando los actos ya generados.
+            - **Reintentos ante Timeout/503 + Fallback automático de modelo en Gemini**:
+              - Si el modelo configurado (ej. `gemini-3.8-flash`) sufre `503 high demand`, `429` o supera el tiempo de espera, la app cambia automáticamente al siguiente modelo saludable disponible de tu API (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`, etc.) y lo mantiene para el resto del episodio.
+            - Incluye **Fórmulas Virales e Inspiraciones de Ritmo** (v1.12.0) y todo el **Motor Blender 3D estilo Roblox** (v1.11.0).
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

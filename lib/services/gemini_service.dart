@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
@@ -10,11 +11,13 @@ class GeminiJsonResult {
   final dynamic data;
   final String rawText;
   final TokenUsage usage;
+  final String modelUsed;
 
   const GeminiJsonResult({
     required this.data,
     required this.rawText,
     required this.usage,
+    this.modelUsed = '',
   });
 }
 
@@ -362,6 +365,71 @@ class GeminiService {
     }
   }
 
+  static List<String> buildGeminiTextFallbacks(
+    AiApiProfile profile,
+    String primaryModel,
+  ) {
+    final cleanPrimary = primaryModel.trim().replaceFirst('models/', '');
+    final result = <String>[if (cleanPrimary.isNotEmpty) cleanPrimary];
+
+    bool isUsableTextModel(String m) {
+      final low = m.toLowerCase();
+      if (!low.startsWith('gemini-')) return false;
+      if (low.contains('image') ||
+          low.contains('imagen') ||
+          low.contains('veo') ||
+          low.contains('embedding') ||
+          low.contains('tts') ||
+          low.contains('live') ||
+          low.contains('banana') ||
+          low.contains('lyria') ||
+          low.contains('aqa') ||
+          low.contains('robotics') ||
+          low.contains('computer-use')) {
+        return false;
+      }
+      return true;
+    }
+
+    // Known real Gemini text models ordered by speed & high Free Tier stability
+    const preferredOrder = <String>[
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-2.5-pro',
+    ];
+
+    final discoveredClean = profile.discoveredModels
+        .map((m) => m.trim().replaceFirst('models/', ''))
+        .where(isUsableTextModel)
+        .toList();
+
+    // 1) If the profile has discovered live models, prioritize known reliable ones present there
+    if (discoveredClean.isNotEmpty) {
+      for (final m in preferredOrder) {
+        if (discoveredClean.contains(m) && !result.contains(m)) {
+          result.add(m);
+        }
+      }
+      // Then any other fast flash/lite discovered models
+      for (final m in discoveredClean) {
+        final low = m.toLowerCase();
+        if ((low.contains('flash') || low.contains('lite')) &&
+            !result.contains(m)) {
+          result.add(m);
+        }
+      }
+    }
+
+    // 2) Fill remaining fallback slots with known real Gemini text models
+    for (final m in preferredOrder) {
+      if (!result.contains(m)) result.add(m);
+    }
+
+    return result.take(5).toList();
+  }
+
   Future<GeminiJsonResult> _generateJsonGemini({
     required AiApiProfile profile,
     required String model,
@@ -370,10 +438,7 @@ class GeminiService {
     required double temperature,
   }) async {
     final key = profile.apiKey.trim();
-    final cleanModel = model.trim().replaceFirst('models/', '');
-    final uri = Uri.parse(
-      '${profile.effectiveBaseUrl}/models/$cleanModel:generateContent',
-    );
+    final candidatesModels = buildGeminiTextFallbacks(profile, model);
     final body = {
       'systemInstruction': {
         'parts': [
@@ -391,59 +456,103 @@ class GeminiService {
       'generationConfig': {
         'temperature': temperature,
         'responseMimeType': 'application/json',
+        'maxOutputTokens': 8192,
       },
     };
+    final encodedBody = jsonEncode(body);
 
-    late http.Response resp;
-    for (int attempt = 0; attempt < 3; attempt++) {
-      resp = await http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': key,
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 120));
+    Object? lastError;
 
-      if (resp.statusCode == 200) break;
-      final isTransient = resp.statusCode == 503 || resp.statusCode == 429;
-      if (!isTransient || attempt == 2) break;
-      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
-    }
+    for (int mIdx = 0; mIdx < candidatesModels.length; mIdx++) {
+      final candidateModel = candidatesModels[mIdx];
+      final uri = Uri.parse(
+        '${profile.effectiveBaseUrl}/models/$candidateModel:generateContent',
+      );
+      final maxAttempts = mIdx == 0 ? 2 : 1;
 
-    if (resp.statusCode != 200) {
-      throw Exception(_extractApiError(resp.body, resp.statusCode));
-    }
+      for (int attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          final resp = await http
+              .post(
+                uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': key,
+                },
+                body: encodedBody,
+              )
+              .timeout(const Duration(seconds: 75));
 
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-    final usage = _parseUsage(decoded['usageMetadata']);
+          if (resp.statusCode == 200) {
+            final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+            final usage = _parseUsage(decoded['usageMetadata']);
+            final candidates = (decoded['candidates'] as List?) ?? const [];
+            if (candidates.isEmpty) {
+              throw Exception('Gemini no devolvió candidatos de respuesta.');
+            }
+            final first = candidates.first as Map<String, dynamic>;
+            final content = first['content'] as Map<String, dynamic>?;
+            final parts = (content?['parts'] as List?) ?? const [];
 
-    final candidates = (decoded['candidates'] as List?) ?? const [];
-    if (candidates.isEmpty) {
-      throw Exception('Gemini no devolvió candidatos de respuesta.');
-    }
-    final first = candidates.first as Map<String, dynamic>;
-    final content = first['content'] as Map<String, dynamic>?;
-    final parts = (content?['parts'] as List?) ?? const [];
+            final buffer = StringBuffer();
+            for (final part in parts) {
+              if (part is Map<String, dynamic>) {
+                if (part['thought'] == true) continue;
+                final text = part['text'];
+                if (text is String) buffer.write(text);
+              }
+            }
 
-    final buffer = StringBuffer();
-    for (final part in parts) {
-      if (part is Map<String, dynamic>) {
-        if (part['thought'] == true) continue;
-        final text = part['text'];
-        if (text is String) buffer.write(text);
+            final rawText = buffer.toString().trim();
+            if (rawText.isEmpty) {
+              throw Exception('Gemini devolvió una respuesta vacía.');
+            }
+
+            final parsedJson = _decodeLenientJson(rawText);
+            return GeminiJsonResult(
+              data: parsedJson,
+              rawText: rawText,
+              usage: usage,
+              modelUsed: candidateModel,
+            );
+          }
+
+          final code = resp.statusCode;
+          lastError = Exception(_extractApiError(resp.body, code));
+
+          // Non-recoverable auth / bad request errors should fail fast
+          if (code == 400 || code == 401 || code == 403) {
+            if (mIdx == 0 && code == 403 && candidatesModels.length > 1) {
+              // Model-specific 403 (e.g. paid-only model on free tier): try fallback!
+              break;
+            }
+            throw lastError;
+          }
+
+          // Model not found (404) -> jump straight to next fallback model
+          if (code == 404) break;
+
+          // Transient high-demand (503/429/500/502/504): retry once then fallback
+          final isTransient =
+              code == 503 || code == 429 || code == 500 || code == 502 || code == 504;
+          if (!isTransient) throw lastError;
+
+          if (attempt + 1 < maxAttempts) {
+            await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
+          }
+        } on TimeoutException catch (e) {
+          lastError = TimeoutException(
+            'Tiempo agotado (75s) esperando a $candidateModel. Reintentando con modelo más rápido...',
+            e.duration,
+          );
+          if (attempt + 1 < maxAttempts) {
+            await Future.delayed(const Duration(seconds: 2));
+          }
+        }
       }
     }
 
-    final rawText = buffer.toString().trim();
-    if (rawText.isEmpty) {
-      throw Exception('Gemini devolvió una respuesta vacía.');
-    }
-
-    final parsedJson = _decodeLenientJson(rawText);
-    return GeminiJsonResult(data: parsedJson, rawText: rawText, usage: usage);
+    throw lastError ?? Exception('Error desconocido al consultar Gemini API.');
   }
 
   Future<GeminiJsonResult> _generateJsonOpenAiCompatible({

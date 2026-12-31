@@ -704,4 +704,35 @@ void main() {
 
     ctrl.dispose();
   });
+
+  test('GeminiService.buildGeminiTextFallbacks filters non-text models and prioritizes healthy fallbacks', () {
+    const profile = AiApiProfile(
+      id: 'p1',
+      name: 'Gemini Principal',
+      provider: AiProviderType.gemini,
+      apiKey: 'AIzaSyTestFallbackKey123456',
+      discoveredModels: [
+        'gemini-2.5-flash-image',
+        'gemini-nano-banana-3',
+        'gemini-2.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-embedding-001',
+        'gemini-2.5-pro',
+        'veo-3.0-generate',
+      ],
+    );
+
+    final fallbacks = GeminiService.buildGeminiTextFallbacks(
+      profile,
+      'models/gemini-3.8-flash',
+    );
+    expect(fallbacks.first, equals('gemini-3.8-flash'));
+    expect(fallbacks, contains('gemini-3.5-flash-lite'));
+    expect(fallbacks, contains('gemini-2.5-flash'));
+    expect(fallbacks, isNot(contains('gemini-2.5-flash-image')));
+    expect(fallbacks, isNot(contains('gemini-nano-banana-3')));
+    expect(fallbacks, isNot(contains('gemini-embedding-001')));
+    expect(fallbacks, isNot(contains('veo-3.0-generate')));
+    expect(fallbacks.length, lessThanOrEqualTo(5));
+  });
 }
