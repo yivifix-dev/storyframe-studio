@@ -476,7 +476,49 @@ def _trim_strip_end(strip, end_frame):
         pass
 
 
-def _render_scene_to_png(scene, output_path, frame_num):
+def _emit_progress(phase, **kwargs):
+    parts = [f"STORYFRAME_PROGRESS|phase={phase}"]
+    for k, v in kwargs.items():
+        clean_v = str(v).replace("|", " ").replace("\r", " ").replace("\n", " ").strip()
+        parts.append(f"{k}={clean_v}")
+    print("|".join(parts), flush=True)
+
+
+def _run_render_with_progress(render_fn, progress_meta=None):
+    """Wraps bpy.ops.render.render with a render_post handler emitting flushed frame progress."""
+    if not progress_meta:
+        render_fn()
+        return
+
+    phase = progress_meta.get("phase", "frame")
+    scene_num = int(progress_meta.get("scene", 1))
+    total_scenes = int(progress_meta.get("total_scenes", 1))
+    total_frames = max(1, int(progress_meta.get("total_frames", 1)))
+    frame_start = int(progress_meta.get("frame_start", 1))
+    counter = {"done": 0}
+
+    def _on_render_post(scene, depsgraph=None):
+        counter["done"] += 1
+        cur_frame = max(1, int(getattr(scene, "frame_current", frame_start)) - frame_start + 1)
+        cur_frame = min(total_frames, max(cur_frame, counter["done"]))
+        _emit_progress(
+            phase,
+            scene=scene_num,
+            total_scenes=total_scenes,
+            frame=cur_frame,
+            total_frames=total_frames,
+        )
+
+    handlers = bpy.app.handlers.render_post
+    handlers.append(_on_render_post)
+    try:
+        render_fn()
+    finally:
+        if _on_render_post in handlers:
+            handlers.remove(_on_render_post)
+
+
+def _render_scene_to_png(scene, output_path, frame_num, progress_meta=None):
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     img_settings = scene.render.image_settings
     if hasattr(img_settings, "media_type"):
@@ -485,10 +527,13 @@ def _render_scene_to_png(scene, output_path, frame_num):
     img_settings.color_mode = "RGBA"
     scene.render.filepath = output_path
     scene.frame_set(frame_num)
-    bpy.ops.render.render(write_still=True)
+    _run_render_with_progress(
+        lambda: bpy.ops.render.render(write_still=True),
+        progress_meta=progress_meta,
+    )
 
 
-def _render_scene_to_mp4(scene, output_path):
+def _render_scene_to_mp4(scene, output_path, progress_meta=None):
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     img_settings = scene.render.image_settings
     if hasattr(img_settings, "media_type"):
@@ -521,7 +566,10 @@ def _render_scene_to_mp4(scene, output_path):
     except Exception:
         pass
     scene.render.filepath = output_path
-    bpy.ops.render.render(animation=True)
+    _run_render_with_progress(
+        lambda: bpy.ops.render.render(animation=True),
+        progress_meta=progress_meta,
+    )
 
 
 def _attach_scene_audio_to_vse(scene, audio_files, start_frame, end_frame):
@@ -545,7 +593,7 @@ def _attach_scene_audio_to_vse(scene, audio_files, start_frame, end_frame):
                 _trim_strip_end(strip, end_frame)
                 ch += 1
             except Exception as exc:
-                print(f"[StoryFrame Blender] Audio attach skipped ({path}): {exc}")
+                print(f"[StoryFrame Blender] Audio attach skipped ({path}): {exc}", flush=True)
 
 
 def render_episode_job(job_data, output_path, engine_req="auto", quality="fast", fps=24):
@@ -553,14 +601,27 @@ def render_episode_job(job_data, output_path, engine_req="auto", quality="fast",
     if not scenes_list:
         raise RuntimeError("No scenes provided in episode job JSON.")
 
+    total_scenes = len(scenes_list)
     tmp_dir = tempfile.mkdtemp(prefix="storyframe_ep_")
     clip_entries = []
 
     for idx, sc_data in enumerate(scenes_list):
         clip_path = os.path.join(tmp_dir, f"scene_{idx + 1:02d}.mp4")
-        print(f"[StoryFrame Blender] Rendering scene {idx + 1}/{len(scenes_list)} -> {clip_path}")
+        sc_title = str(sc_data.get("title") or f"Escena {idx + 1}")[:48]
+        print(
+            f"[StoryFrame Blender] Rendering scene {idx + 1}/{total_scenes} -> {clip_path}",
+            flush=True,
+        )
         sc, used_engine, used_env, _ = build_scene_from_job(
             sc_data, engine_req=engine_req, quality=quality, mode="video", fps=fps
+        )
+        total_frames = max(1, sc.frame_end - sc.frame_start + 1)
+        _emit_progress(
+            "scene_start",
+            scene=idx + 1,
+            total_scenes=total_scenes,
+            total_frames=total_frames,
+            title=sc_title,
         )
         _attach_scene_audio_to_vse(
             sc,
@@ -568,11 +629,21 @@ def render_episode_job(job_data, output_path, engine_req="auto", quality="fast",
             sc.frame_start,
             sc.frame_end,
         )
-        _render_scene_to_mp4(sc, clip_path)
-        clip_entries.append((clip_path, sc_data, sc.frame_end - sc.frame_start + 1))
+        _render_scene_to_mp4(
+            sc,
+            clip_path,
+            progress_meta={
+                "phase": "frame",
+                "scene": idx + 1,
+                "total_scenes": total_scenes,
+                "total_frames": total_frames,
+                "frame_start": sc.frame_start,
+            },
+        )
+        clip_entries.append((clip_path, sc_data, total_frames))
 
     # Assemble all scene clips into final episode MP4 using Blender's Video Sequence Editor (VSE)
-    print(f"[StoryFrame Blender] Assembling {len(clip_entries)} clips into {output_path}")
+    print(f"[StoryFrame Blender] Assembling {len(clip_entries)} clips into {output_path}", flush=True)
     clear_scene()
     vse_scene = bpy.context.scene
     first_aspect = scenes_list[0].get("aspect_ratio") or "9:16"
@@ -613,7 +684,24 @@ def render_episode_job(job_data, output_path, engine_req="auto", quality="fast",
     vse_scene.frame_start = 1
     vse_scene.frame_end = max(1, cursor - 1)
     vse_scene.render.use_sequencer = True
-    _render_scene_to_mp4(vse_scene, output_path)
+    total_vse_frames = max(1, vse_scene.frame_end - vse_scene.frame_start + 1)
+    _emit_progress(
+        "assembling",
+        scene=total_scenes,
+        total_scenes=total_scenes,
+        total_frames=total_vse_frames,
+    )
+    _render_scene_to_mp4(
+        vse_scene,
+        output_path,
+        progress_meta={
+            "phase": "assembling_frame",
+            "scene": total_scenes,
+            "total_scenes": total_scenes,
+            "total_frames": total_vse_frames,
+            "frame_start": vse_scene.frame_start,
+        },
+    )
     return len(clip_entries)
 
 
@@ -634,10 +722,11 @@ def main():
             quality=args.quality,
             fps=args.fps,
         )
-        print(f"STORYFRAME_OK|mode=episode|clips={count}|output={args.output}")
+        print(f"STORYFRAME_OK|mode=episode|clips={count}|output={args.output}", flush=True)
         return
 
     scene_data = job_data.get("scene") if "scene" in job_data else job_data
+    sc_title = str(scene_data.get("title") or "Escena")[:48]
     sc, used_engine, used_env, mid_frame = build_scene_from_job(
         scene_data,
         engine_req=args.engine,
@@ -653,19 +742,37 @@ def main():
     if args.mode == "blend_only":
         os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=args.output)
-        print(f"STORYFRAME_OK|mode=blend_only|engine={used_engine}|env={used_env}|output={args.output}")
+        print(f"STORYFRAME_OK|mode=blend_only|engine={used_engine}|env={used_env}|output={args.output}", flush=True)
     elif args.mode == "preview":
-        _render_scene_to_png(sc, args.output, mid_frame)
-        print(f"STORYFRAME_OK|mode=preview|engine={used_engine}|env={used_env}|output={args.output}")
+        _emit_progress("scene_start", scene=1, total_scenes=1, total_frames=1, title=sc_title)
+        _render_scene_to_png(
+            sc,
+            args.output,
+            mid_frame,
+            progress_meta={"phase": "frame", "scene": 1, "total_scenes": 1, "total_frames": 1, "frame_start": mid_frame},
+        )
+        print(f"STORYFRAME_OK|mode=preview|engine={used_engine}|env={used_env}|output={args.output}", flush=True)
     elif args.mode == "video":
+        total_frames = max(1, sc.frame_end - sc.frame_start + 1)
+        _emit_progress("scene_start", scene=1, total_scenes=1, total_frames=total_frames, title=sc_title)
         _attach_scene_audio_to_vse(
             sc,
             scene_data.get("audio_files") or [],
             sc.frame_start,
             sc.frame_end,
         )
-        _render_scene_to_mp4(sc, args.output)
-        print(f"STORYFRAME_OK|mode=video|engine={used_engine}|env={used_env}|output={args.output}")
+        _render_scene_to_mp4(
+            sc,
+            args.output,
+            progress_meta={
+                "phase": "frame",
+                "scene": 1,
+                "total_scenes": 1,
+                "total_frames": total_frames,
+                "frame_start": sc.frame_start,
+            },
+        )
+        print(f"STORYFRAME_OK|mode=video|engine={used_engine}|env={used_env}|output={args.output}", flush=True)
 
 
 if __name__ == "__main__":

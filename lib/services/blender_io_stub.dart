@@ -7,6 +7,7 @@ class BlenderExecResult {
   final String stderrText;
   final String? outputFilePath;
   final Uint8List? outputBytes;
+  final bool cancelled;
 
   const BlenderExecResult({
     required this.ok,
@@ -15,7 +16,18 @@ class BlenderExecResult {
     this.stderrText = '',
     this.outputFilePath,
     this.outputBytes,
+    this.cancelled = false,
   });
+}
+
+class BlenderProcessControl {
+  bool get isActive => false;
+  bool get isPaused => false;
+  bool get isCancelled => false;
+
+  Future<bool> pause() async => false;
+  Future<bool> resume() async => false;
+  Future<bool> cancel() async => false;
 }
 
 bool get isBlenderDesktopSupported => false;
@@ -54,6 +66,8 @@ Future<BlenderExecResult> runBlenderJob({
   required int fps,
   bool readOutputBytes = false,
   String? saveBlendPath,
+  void Function(String line)? onOutputLine,
+  BlenderProcessControl? control,
 }) async {
   return const BlenderExecResult(
     ok: false,

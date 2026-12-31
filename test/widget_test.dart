@@ -7,6 +7,7 @@ import 'package:storyframe_studio/main.dart';
 import 'package:storyframe_studio/models/agent_models.dart';
 import 'package:storyframe_studio/models/storyboard_models.dart';
 import 'package:storyframe_studio/services/ai_prompt_assistant.dart';
+import 'package:storyframe_studio/services/blender_render_service.dart';
 import 'package:storyframe_studio/services/clipboard_relay_service.dart';
 import 'package:storyframe_studio/services/gemini_service.dart';
 import 'package:storyframe_studio/services/seed_data.dart';
@@ -734,5 +735,43 @@ void main() {
     expect(fallbacks, isNot(contains('gemini-embedding-001')));
     expect(fallbacks, isNot(contains('veo-3.0-generate')));
     expect(fallbacks.length, lessThanOrEqualTo(5));
+  });
+
+  test('BlenderRenderProgress parses live Blender progress markers, calculates percent and ETA', () {
+    var prog = const BlenderRenderProgress(
+      active: true,
+      mode: 'episode',
+      jobTitle: 'Ep. 1',
+      totalScenes: 10,
+      activeElapsedSeconds: 60,
+    );
+
+    prog = prog.applyOutputLine(
+      'STORYFRAME_PROGRESS|phase=scene_start|scene=5|total_scenes=10|total_frames=100|title=La Ley',
+    );
+    expect(prog.phase, equals('scene'));
+    expect(prog.currentScene, equals(5));
+    expect(prog.sceneTitle, equals('La Ley'));
+
+    prog = prog.applyOutputLine(
+      'STORYFRAME_PROGRESS|phase=frame|scene=5|total_scenes=10|frame=50|total_frames=100',
+    );
+    // 4.5 / 10 scenes * 92% = ~41%
+    expect(prog.percent, inInclusiveRange(40, 43));
+    expect(prog.etaSeconds, isNotNull);
+    expect(prog.etaSeconds!, greaterThan(60));
+    expect(prog.stageLabel, contains('Escena 5/10'));
+    expect(prog.stageLabel, contains('Frame 50/100'));
+
+    prog = prog.applyOutputLine(
+      'STORYFRAME_PROGRESS|phase=assembling|scene=10|total_scenes=10|total_frames=1000',
+    );
+    prog = prog.applyOutputLine(
+      'STORYFRAME_PROGRESS|phase=assembling_frame|scene=10|total_scenes=10|frame=500|total_frames=1000',
+    );
+    expect(prog.phase, equals('assembling'));
+    expect(prog.percent, equals(96));
+    expect(BlenderRenderProgress.formatClock(125), equals('02:05'));
+    expect(BlenderRenderProgress.formatClock(3661), equals('1:01:01'));
   });
 }

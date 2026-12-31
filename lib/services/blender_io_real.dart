@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ class BlenderExecResult {
   final String stderrText;
   final String? outputFilePath;
   final Uint8List? outputBytes;
+  final bool cancelled;
 
   const BlenderExecResult({
     required this.ok,
@@ -18,7 +20,111 @@ class BlenderExecResult {
     this.stderrText = '',
     this.outputFilePath,
     this.outputBytes,
+    this.cancelled = false,
   });
+}
+
+class BlenderProcessControl {
+  Process? _process;
+  bool _paused = false;
+  bool _cancelled = false;
+
+  bool get isActive => _process != null;
+  bool get isPaused => _paused;
+  bool get isCancelled => _cancelled;
+
+  void attach(Process proc) {
+    _process = proc;
+    _paused = false;
+    _cancelled = false;
+  }
+
+  void detach() {
+    _process = null;
+    _paused = false;
+  }
+
+  Future<bool> _winSuspendOrResume(int pid, {required bool suspend}) async {
+    final fn = suspend ? 'NtSuspendProcess' : 'NtResumeProcess';
+    final psScript = '''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class SFProcCtrl {
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern bool CloseHandle(IntPtr h);
+  [DllImport("ntdll.dll")]
+  public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")]
+  public static extern int NtResumeProcess(IntPtr h);
+}
+"@
+\$h = [SFProcCtrl]::OpenProcess(0x0800, \$false, $pid)
+if (\$h -eq [IntPtr]::Zero) { exit 2 }
+\$r = [SFProcCtrl]::$fn(\$h)
+[void][SFProcCtrl]::CloseHandle(\$h)
+exit \$r
+''';
+    try {
+      final res = await Process.run(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      );
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> pause() async {
+    final proc = _process;
+    if (proc == null || _paused || _cancelled) return false;
+    bool ok = false;
+    if (Platform.isWindows) {
+      ok = await _winSuspendOrResume(proc.pid, suspend: true);
+    } else {
+      ok = Process.killPid(proc.pid, ProcessSignal.sigstop);
+    }
+    if (ok) _paused = true;
+    return ok;
+  }
+
+  Future<bool> resume() async {
+    final proc = _process;
+    if (proc == null || !_paused) return false;
+    bool ok = false;
+    if (Platform.isWindows) {
+      ok = await _winSuspendOrResume(proc.pid, suspend: false);
+    } else {
+      ok = Process.killPid(proc.pid, ProcessSignal.sigcont);
+    }
+    if (ok) _paused = false;
+    return ok;
+  }
+
+  Future<bool> cancel() async {
+    final proc = _process;
+    if (proc == null) return false;
+    _cancelled = true;
+    _paused = false;
+    try {
+      if (Platform.isWindows) {
+        final res = await Process.run(
+          'taskkill',
+          ['/PID', '${proc.pid}', '/T', '/F'],
+        );
+        return res.exitCode == 0 || proc.kill(ProcessSignal.sigkill);
+      } else {
+        // Ensure a suspended Unix process wakes up and exits immediately.
+        Process.killPid(proc.pid, ProcessSignal.sigcont);
+        return proc.kill(ProcessSignal.sigkill);
+      }
+    } catch (_) {
+      return proc.kill();
+    }
+  }
 }
 
 bool get isBlenderDesktopSupported =>
@@ -212,6 +318,8 @@ Future<BlenderExecResult> runBlenderJob({
   required int fps,
   bool readOutputBytes = false,
   String? saveBlendPath,
+  void Function(String line)? onOutputLine,
+  BlenderProcessControl? control,
 }) async {
   final tmpDir = await getTemporaryDirectory();
   final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -253,22 +361,80 @@ Future<BlenderExecResult> runBlenderJob({
     ],
   ];
 
+  final stdoutLines = <String>[];
+  final stderrLines = <String>[];
+  const maxStoredLines = 400;
+
   try {
-    final res = await Process.run(blenderExecutable, args);
-    final stdoutStr = res.stdout.toString();
-    final stderrStr = res.stderr.toString();
-    final exists = await outFile.exists();
+    final proc = await Process.start(
+      blenderExecutable,
+      args,
+      environment: const {'PYTHONUNBUFFERED': '1'},
+    );
+    control?.attach(proc);
+
+    final outDone = Completer<void>();
+    final errDone = Completer<void>();
+
+    proc.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (stdoutLines.length >= maxStoredLines) {
+              stdoutLines.removeAt(0);
+            }
+            stdoutLines.add(line);
+            onOutputLine?.call(line);
+          },
+          onDone: () {
+            if (!outDone.isCompleted) outDone.complete();
+          },
+          onError: (_) {
+            if (!outDone.isCompleted) outDone.complete();
+          },
+        );
+
+    proc.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (stderrLines.length >= maxStoredLines) {
+              stderrLines.removeAt(0);
+            }
+            stderrLines.add(line);
+          },
+          onDone: () {
+            if (!errDone.isCompleted) errDone.complete();
+          },
+          onError: (_) {
+            if (!errDone.isCompleted) errDone.complete();
+          },
+        );
+
+    final exitCode = await proc.exitCode;
+    await Future.wait([outDone.future, errDone.future]);
+
+    final wasCancelled = control?.isCancelled ?? false;
+    final exists = !wasCancelled && await outFile.exists();
     Uint8List? bytes;
     if (readOutputBytes && exists) {
       bytes = await outFile.readAsBytes();
     }
     return BlenderExecResult(
-      ok: res.exitCode == 0 && exists && (bytes == null || bytes.isNotEmpty),
-      exitCode: res.exitCode,
-      stdoutText: stdoutStr,
-      stderrText: stderrStr,
+      ok: !wasCancelled &&
+          exitCode == 0 &&
+          exists &&
+          (bytes == null || bytes.isNotEmpty),
+      exitCode: exitCode,
+      stdoutText: stdoutLines.join('\n'),
+      stderrText: wasCancelled
+          ? 'Renderizado cancelado por el usuario.'
+          : stderrLines.join('\n'),
       outputFilePath: exists ? outFile.path : null,
       outputBytes: bytes,
+      cancelled: wasCancelled,
     );
   } catch (e) {
     return BlenderExecResult(
@@ -277,6 +443,7 @@ Future<BlenderExecResult> runBlenderJob({
       stderrText: 'Error ejecutando Blender: $e',
     );
   } finally {
+    control?.detach();
     try {
       if (await jobFile.exists()) await jobFile.delete();
     } catch (_) {}

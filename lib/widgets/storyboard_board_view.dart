@@ -37,9 +37,11 @@ class StoryboardBoardView extends StatelessWidget {
       SnackBar(
         duration: const Duration(seconds: 7),
         content: Text(
-          res.ok
-              ? '✅ Video MP4 del episodio guardado: ${res.outputFilePath}'
-              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+          res.cancelled
+              ? '⏹ Renderizado cancelado por el usuario.'
+              : (res.ok
+                  ? '✅ Video MP4 del episodio guardado: ${res.outputFilePath}'
+                  : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}'),
         ),
         action: res.ok && res.outputFilePath != null
             ? SnackBarAction(
@@ -59,6 +61,7 @@ class StoryboardBoardView extends StatelessWidget {
     final scenes = controller.visibleScenes;
     final cs = Theme.of(context).colorScheme;
     final blenderBusy = controller.blenderService.isRenderingEpisode;
+    final blenderProg = controller.blenderService.progress;
 
     return Column(
       children: [
@@ -112,18 +115,22 @@ class StoryboardBoardView extends StatelessWidget {
                         ? null
                         : () => _renderEpisodeVideo(context),
                     icon: blenderBusy
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
+                        ? (blenderProg.isPaused
+                            ? const Icon(Icons.pause, size: 15)
+                            : const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ))
                         : const Icon(Icons.movie_creation_outlined, size: 16),
                     label: Text(
                       blenderBusy
-                          ? 'Renderizando MP4...'
+                          ? (blenderProg.isPaused
+                              ? 'Pausado (${blenderProg.percent}%)'
+                              : 'Renderizando ${blenderProg.percent}%...')
                           : 'Render Episodio MP4 (Blender)',
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -491,9 +498,11 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          res.ok
-              ? '✅ Preview 3D de Escena #$numStr renderizado y cargado al Storyboard.'
-              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+          res.cancelled
+              ? '⏹ Renderizado cancelado por el usuario.'
+              : (res.ok
+                  ? '✅ Preview 3D de Escena #$numStr renderizado y cargado al Storyboard.'
+                  : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}'),
         ),
       ),
     );
@@ -518,9 +527,11 @@ class _StoryboardSceneCardState extends State<_StoryboardSceneCard> {
       SnackBar(
         duration: const Duration(seconds: 6),
         content: Text(
-          res.ok
-              ? '✅ Clip MP4 de Escena #$numStr listo: ${res.outputFilePath}'
-              : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}',
+          res.cancelled
+              ? '⏹ Renderizado de Escena #$numStr cancelado.'
+              : (res.ok
+                  ? '✅ Clip MP4 de Escena #$numStr listo: ${res.outputFilePath}'
+                  : '❌ Error en Blender: ${res.stderrText.isNotEmpty ? res.stderrText : "código ${res.exitCode}"}'),
         ),
         action: res.ok && res.outputFilePath != null
             ? SnackBarAction(

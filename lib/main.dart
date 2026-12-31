@@ -4,6 +4,7 @@ import 'services/supabase_sync_service.dart';
 import 'state/studio_controller.dart';
 import 'widgets/agents_control_view.dart';
 import 'widgets/blender_config_dialog.dart';
+import 'widgets/blender_render_progress_banner.dart';
 import 'widgets/gemini_config_dialog.dart';
 import 'widgets/gemini_relay_banner.dart';
 import 'widgets/procedural_sketch_art.dart';
@@ -510,6 +511,7 @@ class StudioShell extends StatelessWidget {
                 child: Column(
                   children: [
                     GeminiRelayStatusBar(controller: controller),
+                    BlenderRenderProgressBanner(controller: controller),
                     Expanded(child: _buildActiveView()),
                   ],
                 ),

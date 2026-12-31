@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -49,6 +50,235 @@ class BlenderConfig {
   }
 }
 
+class BlenderRenderProgress {
+  final bool active;
+  final String mode; // 'preview' | 'video' | 'episode' | 'blend_only'
+  final String jobTitle;
+  final String phase; // 'starting' | 'scene' | 'assembling'
+  final int currentScene;
+  final int totalScenes;
+  final String sceneTitle;
+  final int currentFrame;
+  final int totalFrames;
+  final bool isPaused;
+  final bool isCancelling;
+  final int activeElapsedSeconds;
+  final String lastLogLine;
+
+  const BlenderRenderProgress({
+    this.active = false,
+    this.mode = '',
+    this.jobTitle = '',
+    this.phase = 'starting',
+    this.currentScene = 0,
+    this.totalScenes = 1,
+    this.sceneTitle = '',
+    this.currentFrame = 0,
+    this.totalFrames = 0,
+    this.isPaused = false,
+    this.isCancelling = false,
+    this.activeElapsedSeconds = 0,
+    this.lastLogLine = '',
+  });
+
+  double? get fraction {
+    if (!active) return null;
+    if (mode == 'episode') {
+      final totSc = totalScenes > 0 ? totalScenes : 1;
+      if (phase == 'starting') return 0.02;
+      if (phase == 'assembling') {
+        final asmFrac =
+            totalFrames > 0 ? (currentFrame / totalFrames).clamp(0.0, 1.0) : 0.0;
+        return (0.92 + asmFrac * 0.08).clamp(0.0, 1.0);
+      }
+      final scIdx = (currentScene - 1).clamp(0, totSc);
+      final frameFrac =
+          totalFrames > 0 ? (currentFrame / totalFrames).clamp(0.0, 1.0) : 0.0;
+      return (((scIdx + frameFrac) / totSc) * 0.92).clamp(0.02, 0.92);
+    }
+    if (mode == 'video') {
+      if (totalFrames <= 0) return null;
+      return (currentFrame / totalFrames).clamp(0.0, 1.0);
+    }
+    if (mode == 'preview') {
+      if (phase == 'starting') return null;
+      return currentFrame > 0 ? 0.95 : 0.35;
+    }
+    return null;
+  }
+
+  int get percent => ((fraction ?? 0.0) * 100).round().clamp(0, 100);
+
+  int? get etaSeconds {
+    final f = fraction;
+    if (!active || f == null || f < 0.03 || activeElapsedSeconds < 3) {
+      return null;
+    }
+    if (f >= 0.995) return 0;
+    final totalEst = activeElapsedSeconds / f;
+    return (totalEst - activeElapsedSeconds).round().clamp(0, 36000);
+  }
+
+  static String formatClock(int seconds) {
+    final s = seconds < 0 ? 0 : seconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final rem = s % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = rem.toString().padLeft(2, '0');
+    if (h > 0) {
+      return '$h:$mm:$ss';
+    }
+    return '$mm:$ss';
+  }
+
+  String get stageLabel {
+    if (isCancelling) return 'Cancelando proceso de Blender...';
+    if (isPaused) {
+      if (mode == 'episode' && phase == 'assembling') {
+        return 'Pausado · Ensamblando MP4 ($currentFrame/$totalFrames frames)';
+      }
+      if (currentScene > 0 && totalScenes > 1) {
+        return 'Pausado · Escena $currentScene/$totalScenes (Frame $currentFrame/$totalFrames)';
+      }
+      if (totalFrames > 0) {
+        return 'Pausado · Frame $currentFrame/$totalFrames';
+      }
+      return 'Pausado · CPU libre';
+    }
+    if (phase == 'starting') {
+      return mode == 'episode'
+          ? 'Iniciando Blender y preparando $totalScenes escenas...'
+          : 'Iniciando Blender 3D...';
+    }
+    if (phase == 'assembling') {
+      return totalFrames > 0
+          ? 'Ensamblando episodio MP4 final · Frame $currentFrame/$totalFrames'
+          : 'Ensamblando clips en el MP4 final...';
+    }
+    final titleSuffix = sceneTitle.isNotEmpty ? ' ("$sceneTitle")' : '';
+    if (mode == 'episode') {
+      final framePart =
+          totalFrames > 0 ? ' · Frame $currentFrame/$totalFrames' : '';
+      return 'Escena $currentScene/$totalScenes$titleSuffix$framePart';
+    }
+    if (mode == 'video') {
+      return totalFrames > 0
+          ? 'Renderizando clip$titleSuffix · Frame $currentFrame/$totalFrames'
+          : 'Renderizando clip$titleSuffix...';
+    }
+    return 'Renderizando preview PNG$titleSuffix...';
+  }
+
+  BlenderRenderProgress copyWith({
+    bool? active,
+    String? mode,
+    String? jobTitle,
+    String? phase,
+    int? currentScene,
+    int? totalScenes,
+    String? sceneTitle,
+    int? currentFrame,
+    int? totalFrames,
+    bool? isPaused,
+    bool? isCancelling,
+    int? activeElapsedSeconds,
+    String? lastLogLine,
+  }) {
+    return BlenderRenderProgress(
+      active: active ?? this.active,
+      mode: mode ?? this.mode,
+      jobTitle: jobTitle ?? this.jobTitle,
+      phase: phase ?? this.phase,
+      currentScene: currentScene ?? this.currentScene,
+      totalScenes: totalScenes ?? this.totalScenes,
+      sceneTitle: sceneTitle ?? this.sceneTitle,
+      currentFrame: currentFrame ?? this.currentFrame,
+      totalFrames: totalFrames ?? this.totalFrames,
+      isPaused: isPaused ?? this.isPaused,
+      isCancelling: isCancelling ?? this.isCancelling,
+      activeElapsedSeconds: activeElapsedSeconds ?? this.activeElapsedSeconds,
+      lastLogLine: lastLogLine ?? this.lastLogLine,
+    );
+  }
+
+  /// Parses structured `STORYFRAME_PROGRESS|...` lines or native Blender `Fra:N` output.
+  BlenderRenderProgress applyOutputLine(String rawLine) {
+    final line = rawLine.trim();
+    if (line.isEmpty) return this;
+
+    if (line.startsWith('STORYFRAME_PROGRESS|')) {
+      final kv = <String, String>{};
+      for (final token in line.split('|').skip(1)) {
+        final eq = token.indexOf('=');
+        if (eq > 0) {
+          kv[token.substring(0, eq).trim()] = token.substring(eq + 1).trim();
+        }
+      }
+      final p = kv['phase'] ?? '';
+      final sc = int.tryParse(kv['scene'] ?? '') ?? currentScene;
+      final totSc = int.tryParse(kv['total_scenes'] ?? '') ?? totalScenes;
+      final fr = int.tryParse(kv['frame'] ?? '');
+      final totFr = int.tryParse(kv['total_frames'] ?? '') ?? totalFrames;
+      final title = kv['title'] ?? sceneTitle;
+
+      if (p == 'scene_start') {
+        return copyWith(
+          phase: 'scene',
+          currentScene: sc,
+          totalScenes: totSc > 0 ? totSc : totalScenes,
+          sceneTitle: title,
+          currentFrame: 0,
+          totalFrames: totFr,
+          lastLogLine: line,
+        );
+      }
+      if (p == 'frame') {
+        return copyWith(
+          phase: 'scene',
+          currentScene: sc,
+          totalScenes: totSc > 0 ? totSc : totalScenes,
+          currentFrame: fr ?? currentFrame,
+          totalFrames: totFr > 0 ? totFr : totalFrames,
+          lastLogLine: line,
+        );
+      }
+      if (p == 'assembling') {
+        return copyWith(
+          phase: 'assembling',
+          currentScene: totSc > 0 ? totSc : totalScenes,
+          totalScenes: totSc > 0 ? totSc : totalScenes,
+          currentFrame: 0,
+          totalFrames: totFr,
+          lastLogLine: line,
+        );
+      }
+      if (p == 'assembling_frame') {
+        return copyWith(
+          phase: 'assembling',
+          currentFrame: fr ?? currentFrame,
+          totalFrames: totFr > 0 ? totFr : totalFrames,
+          lastLogLine: line,
+        );
+      }
+    }
+
+    // Fallback: native Blender stdout line e.g. "Fra:45 Mem:128.4M ..."
+    final fraMatch = RegExp(r'\bFra:(\d+)\b').firstMatch(line);
+    if (fraMatch != null) {
+      final fNum = int.tryParse(fraMatch.group(1) ?? '');
+      if (fNum != null && totalFrames > 0) {
+        final clamped = fNum.clamp(0, totalFrames);
+        if (clamped >= currentFrame) {
+          return copyWith(currentFrame: clamped, lastLogLine: line);
+        }
+      }
+    }
+
+    return this;
+  }
+}
+
 class BlenderRenderService extends ChangeNotifier {
   static const _kExeKey = 'storyframe_blender_exe_v1';
   static const _kEngineKey = 'storyframe_blender_engine_v1';
@@ -62,6 +292,10 @@ class BlenderRenderService extends ChangeNotifier {
   bool _isInstallingBlender = false;
   String _lastStatusMessage = '';
   String? _lastRenderedVideoPath;
+  BlenderRenderProgress _progress = const BlenderRenderProgress();
+  final blender_io.BlenderProcessControl _processControl =
+      blender_io.BlenderProcessControl();
+  Timer? _elapsedTimer;
 
   BlenderConfig get config => _config;
   bool get isDesktopSupported => blender_io.isBlenderDesktopSupported;
@@ -71,8 +305,102 @@ class BlenderRenderService extends ChangeNotifier {
   bool get isAnyRendering => _renderingSceneIds.isNotEmpty || _isRenderingEpisode;
   String get lastStatusMessage => _lastStatusMessage;
   String? get lastRenderedVideoPath => _lastRenderedVideoPath;
+  BlenderRenderProgress get progress => _progress;
+  bool get isPaused => _progress.isPaused;
+  bool get canPauseResume => _progress.active && _processControl.isActive;
 
   bool isSceneRendering(String sceneId) => _renderingSceneIds.contains(sceneId);
+
+  void _startProgress({
+    required String mode,
+    required String jobTitle,
+    int totalScenes = 1,
+    int totalFrames = 0,
+    String sceneTitle = '',
+  }) {
+    _elapsedTimer?.cancel();
+    _progress = BlenderRenderProgress(
+      active: true,
+      mode: mode,
+      jobTitle: jobTitle,
+      phase: 'starting',
+      currentScene: totalScenes > 0 ? 1 : 0,
+      totalScenes: totalScenes,
+      sceneTitle: sceneTitle,
+      currentFrame: 0,
+      totalFrames: totalFrames,
+      isPaused: false,
+      isCancelling: false,
+      activeElapsedSeconds: 0,
+    );
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_progress.active && !_progress.isPaused) {
+        _progress = _progress.copyWith(
+          activeElapsedSeconds: _progress.activeElapsedSeconds + 1,
+        );
+        notifyListeners();
+      }
+    });
+    notifyListeners();
+  }
+
+  void _handleBlenderOutputLine(String line) {
+    final next = _progress.applyOutputLine(line);
+    if (!identical(next, _progress)) {
+      _progress = next;
+      _lastStatusMessage = _progress.stageLabel;
+      notifyListeners();
+    }
+  }
+
+  void _stopProgress() {
+    _elapsedTimer?.cancel();
+    _elapsedTimer = null;
+    _progress = const BlenderRenderProgress();
+  }
+
+  Future<bool> pauseRender() async {
+    if (!_progress.active || _progress.isPaused || _progress.isCancelling) {
+      return false;
+    }
+    final ok = await _processControl.pause();
+    if (ok) {
+      _progress = _progress.copyWith(isPaused: true);
+      _lastStatusMessage = _progress.stageLabel;
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> resumeRender() async {
+    if (!_progress.active || !_progress.isPaused || _progress.isCancelling) {
+      return false;
+    }
+    final ok = await _processControl.resume();
+    if (ok) {
+      _progress = _progress.copyWith(isPaused: false);
+      _lastStatusMessage = _progress.stageLabel;
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> cancelRender() async {
+    if (!_progress.active || _progress.isCancelling) return false;
+    _progress = _progress.copyWith(isCancelling: true, isPaused: false);
+    _lastStatusMessage = 'Cancelando renderizado en Blender...';
+    notifyListeners();
+    return _processControl.cancel();
+  }
+
+  @override
+  void dispose() {
+    _elapsedTimer?.cancel();
+    if (_processControl.isActive) {
+      _processControl.cancel();
+    }
+    super.dispose();
+  }
 
   Future<void> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
@@ -350,10 +678,17 @@ class BlenderRenderService extends ChangeNotifier {
       }
     }
 
+    final numStr = (scene.position + 1).toString().padLeft(2, '0');
     _renderingSceneIds.add(scene.id);
     _lastStatusMessage =
-        'Renderizando Preview 3D de Escena #${scene.position + 1} en Blender...';
-    notifyListeners();
+        'Renderizando Preview 3D de Escena #$numStr en Blender...';
+    _startProgress(
+      mode: 'preview',
+      jobTitle: 'Preview 3D · Escena #$numStr',
+      totalScenes: 1,
+      totalFrames: 1,
+      sceneTitle: scene.title,
+    );
 
     try {
       final scriptPath = await _prepareEngineScripts();
@@ -361,7 +696,6 @@ class BlenderRenderService extends ChangeNotifier {
           ? _config.outputDir
           : await blender_io.resolveDefaultOutputDirectory();
       final slug = _sanitizeSlug(episode.title, 'ep${episode.episodeNumber}');
-      final numStr = (scene.position + 1).toString().padLeft(2, '0');
       final pngPath = _joinPath(
         outDir,
         '${slug}_scene_${numStr}_preview.png',
@@ -383,14 +717,19 @@ class BlenderRenderService extends ChangeNotifier {
         quality: _config.quality,
         fps: _config.fps,
         readOutputBytes: true,
+        onOutputLine: _handleBlenderOutputLine,
+        control: _processControl,
       );
 
-      _lastStatusMessage = res.ok
-          ? 'Preview 3D listo para Escena #$numStr.'
-          : 'Error en Blender: ${_shortError(res)}';
+      _lastStatusMessage = res.cancelled
+          ? 'Renderizado cancelado por el usuario.'
+          : (res.ok
+              ? 'Preview 3D listo para Escena #$numStr.'
+              : 'Error en Blender: ${_shortError(res)}');
       return res;
     } finally {
       _renderingSceneIds.remove(scene.id);
+      _stopProgress();
       notifyListeners();
     }
   }
@@ -408,10 +747,18 @@ class BlenderRenderService extends ChangeNotifier {
       );
     }
 
+    final numStr = (scene.position + 1).toString().padLeft(2, '0');
+    final estFrames = (scene.durationSec * _config.fps).round().clamp(12, 3600);
     _renderingSceneIds.add(scene.id);
     _lastStatusMessage =
-        'Renderizando Video MP4 de Escena #${scene.position + 1} en Blender...';
-    notifyListeners();
+        'Renderizando Video MP4 de Escena #$numStr en Blender...';
+    _startProgress(
+      mode: 'video',
+      jobTitle: 'Clip MP4 · Escena #$numStr',
+      totalScenes: 1,
+      totalFrames: estFrames,
+      sceneTitle: scene.title,
+    );
 
     try {
       final scriptPath = await _prepareEngineScripts();
@@ -419,7 +766,6 @@ class BlenderRenderService extends ChangeNotifier {
           ? _config.outputDir
           : await blender_io.resolveDefaultOutputDirectory();
       final slug = _sanitizeSlug(episode.title, 'ep${episode.episodeNumber}');
-      final numStr = (scene.position + 1).toString().padLeft(2, '0');
       final mp4Path = _joinPath(outDir, '${slug}_scene_$numStr.mp4');
       final audioDir = _joinPath(outDir, '_audio_cache');
       final audioFiles = await _materializeAudioTracks(scene, audioDir);
@@ -440,9 +786,13 @@ class BlenderRenderService extends ChangeNotifier {
         engine: _config.engine,
         quality: _config.quality,
         fps: _config.fps,
+        onOutputLine: _handleBlenderOutputLine,
+        control: _processControl,
       );
 
-      if (res.ok && res.outputFilePath != null) {
+      if (res.cancelled) {
+        _lastStatusMessage = 'Renderizado de clip cancelado por el usuario.';
+      } else if (res.ok && res.outputFilePath != null) {
         _lastRenderedVideoPath = res.outputFilePath;
         _lastStatusMessage = 'Clip MP4 guardado en ${res.outputFilePath}';
       } else {
@@ -451,6 +801,7 @@ class BlenderRenderService extends ChangeNotifier {
       return res;
     } finally {
       _renderingSceneIds.remove(scene.id);
+      _stopProgress();
       notifyListeners();
     }
   }
@@ -479,7 +830,14 @@ class BlenderRenderService extends ChangeNotifier {
     _isRenderingEpisode = true;
     _lastStatusMessage =
         'Renderizando episodio completo (${ordered.length} escenas) en Blender...';
-    notifyListeners();
+    _startProgress(
+      mode: 'episode',
+      jobTitle: 'Ep. ${episode.episodeNumber}: ${episode.title}',
+      totalScenes: ordered.length,
+      totalFrames:
+          (ordered.first.durationSec * _config.fps).round().clamp(12, 3600),
+      sceneTitle: ordered.first.title,
+    );
 
     try {
       final scriptPath = await _prepareEngineScripts();
@@ -518,9 +876,13 @@ class BlenderRenderService extends ChangeNotifier {
         engine: _config.engine,
         quality: _config.quality,
         fps: _config.fps,
+        onOutputLine: _handleBlenderOutputLine,
+        control: _processControl,
       );
 
-      if (res.ok && res.outputFilePath != null) {
+      if (res.cancelled) {
+        _lastStatusMessage = 'Renderizado del episodio cancelado por el usuario.';
+      } else if (res.ok && res.outputFilePath != null) {
         _lastRenderedVideoPath = res.outputFilePath;
         _lastStatusMessage = 'Episodio MP4 listo: ${res.outputFilePath}';
       } else {
@@ -529,6 +891,7 @@ class BlenderRenderService extends ChangeNotifier {
       return res;
     } finally {
       _isRenderingEpisode = false;
+      _stopProgress();
       notifyListeners();
     }
   }
