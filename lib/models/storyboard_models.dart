@@ -134,6 +134,9 @@ class StoryConstants {
 
   static const Map<String, String> robloxAccessories = {
     'none': 'Sin accesorio',
+    'aviator_goggles': 'Casco Aviador + Gafas',
+    'officer_cap': 'Gorra Inspector + Lentes',
+    'hair_parted': 'Cabello corto peinado',
     'hair_spiky': 'Cabello puntiagudo',
     'hair_bob': 'Cabello corto / Bob',
     'cap': 'Gorra',
@@ -142,6 +145,26 @@ class StoryConstants {
     'wizard_hat': 'Sombrero de mago',
     'helmet': 'Casco futurista',
     'glasses': 'Gafas / Lentes',
+  };
+
+  static const Map<String, String> robloxOutfitStyles = {
+    'casual': 'Casual / Camiseta',
+    'suit_tie': 'Traje con corbata (Inspector)',
+    'clerk_shirt': 'Camisa de oficina + Gafete',
+  };
+
+  static const Map<String, String> robloxHandProps = {
+    'none': 'Sin objeto en mano',
+    'clipboard': 'Portapapeles',
+    'stamp': 'Sello de oficina',
+  };
+
+  static const Map<String, String> robloxChestEmblems = {
+    'none': 'Sin emblema',
+    'paper_plane': 'Avión de papel',
+    'star': 'Estrella',
+    'bolt': 'Rayo',
+    'shield': 'Escudo',
   };
 
   static const Map<String, String> robloxBackAccessories = {
@@ -179,6 +202,7 @@ class StoryConstants {
 
   static const Map<String, String> robloxEnvironments = {
     'auto': 'Automático (según descripción)',
+    'soyvoly_town': 'Pueblo SoyVoly (Casas + Voxel)',
     'ice_city': 'Ciudad de Hielo',
     'city_street': 'Ciudad Urbana Roblox',
     'night_neon': 'Calle Nocturna / Neón',

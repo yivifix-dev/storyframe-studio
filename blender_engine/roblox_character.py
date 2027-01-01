@@ -106,9 +106,18 @@ def _infer_palette_from_text(char_data):
             pants = "#78350F"
 
     shoes = rb.get("shoes_hex") or "#0F172A"
+    is_inspector_like = any(k in text for k in ("inspector", "policía", "policia", "guardia", "oficial"))
+    is_clerk_like = any(k in text for k in ("burócrata", "burocrata", "oficinista", "empleado", "secretari", "sello"))
+
     accessory = rb.get("accessory") or ""
     if not accessory:
-        if any(k in text for k in ("mago", "hechicero", "brujo")):
+        if any(k in text for k in ("aviador", "piloto", "voly")):
+            accessory = "aviator_goggles"
+        elif is_inspector_like:
+            accessory = "officer_cap"
+        elif is_clerk_like:
+            accessory = "hair_parted"
+        elif any(k in text for k in ("mago", "hechicero", "brujo")):
             accessory = "wizard_hat"
         elif any(k in text for k in ("rey", "reina", "príncipe", "alcalde", "corona")):
             accessory = "crown"
@@ -116,7 +125,7 @@ def _infer_palette_from_text(char_data):
             accessory = "helmet"
         elif any(k in text for k in ("gorro", "frío", "hielo", "nieve", "invierno")):
             accessory = "beanie"
-        elif any(k in text for k in ("gorra", "piloto", "aviador", "repartidor")):
+        elif any(k in text for k in ("gorra", "repartidor")):
             accessory = "cap"
         elif any(k in text for k in ("cabello negro corto", "ondulado", "mujer", "chica", "niña")):
             accessory = "hair_bob"
@@ -129,14 +138,18 @@ def _infer_palette_from_text(char_data):
     if not accessory_hex:
         if accessory == "crown":
             accessory_hex = "#FACC15"
-        elif accessory in ("hair_bob", "hair_spiky"):
+        elif accessory == "aviator_goggles":
+            accessory_hex = "#6B4226"
+        elif accessory == "officer_cap":
+            accessory_hex = "#233042"
+        elif accessory in ("hair_bob", "hair_spiky", "hair_parted"):
             if "rubio" in text or "dorado" in text:
                 accessory_hex = "#D97706"
             elif "rojo" in text or "pelirroj" in text:
                 accessory_hex = "#B91C1C"
             elif "blanco" in text or "cano" in text or "abuel" in text:
                 accessory_hex = "#CBD5E1"
-            elif "castaño" in text or "café" in text:
+            elif "castaño" in text or "café" in text or accessory == "hair_parted":
                 accessory_hex = "#5C3A21"
             else:
                 accessory_hex = "#18181B"
@@ -152,11 +165,43 @@ def _infer_palette_from_text(char_data):
         elif "bufanda" in text:
             extra_prop = "scarf"
 
+    is_voly_like = "voly" in text or ("avión" in text and "papel" in text)
+    chest_band_hex = rb.get("chest_band_hex") or ("#EAB308" if is_voly_like else "")
+    chest_emblem = rb.get("chest_emblem") or ("paper_plane" if is_voly_like else "none")
+    sleeve_lower_hex = rb.get("sleeve_lower_hex") or ("#1F2937" if is_voly_like else "")
+    wrist_watch_hex = rb.get("wrist_watch_hex") or ("#D9F93B" if is_voly_like else "")
+    shoe_sole_hex = rb.get("shoe_sole_hex") or ("#F8FAFC" if is_voly_like else shoes)
+
+    outfit_style = rb.get("outfit_style") or (
+        "suit_tie" if is_inspector_like else ("clerk_shirt" if is_clerk_like else "casual")
+    )
+    if is_inspector_like and not rb.get("shirt_hex"):
+        shirt = "#283546"
+        pants = "#1E2229"
+        shoes = "#181A1F"
+        shoe_sole_hex = "#181A1F"
+    elif is_clerk_like and not rb.get("shirt_hex"):
+        shirt = "#CBD5E1"
+        pants = "#374151"
+        shoes = "#1F242B"
+        shoe_sole_hex = "#1F242B"
+
+    hand_prop = rb.get("hand_prop") or (
+        "clipboard" if is_inspector_like else ("stamp" if is_clerk_like else "none")
+    )
+
     return {
         "skin_hex": skin,
         "shirt_hex": shirt,
         "pants_hex": pants,
         "shoes_hex": shoes,
+        "shoe_sole_hex": shoe_sole_hex,
+        "chest_band_hex": chest_band_hex,
+        "chest_emblem": chest_emblem,
+        "sleeve_lower_hex": sleeve_lower_hex,
+        "wrist_watch_hex": wrist_watch_hex,
+        "outfit_style": outfit_style,
+        "hand_prop": hand_prop,
         "accessory": accessory,
         "accessory_hex": accessory_hex,
         "back_accessory": extra_prop,
@@ -351,6 +396,166 @@ def make_face_decal_material(name, expression="happy", custom_face_path=None):
     if hasattr(mat, "shadow_method"):
         mat.shadow_method = "NONE"
     return mat
+
+
+def _fill_triangle(buf, w, h, p0, p1, p2, rgba):
+    min_x = max(0, int(min(p0[0], p1[0], p2[0])))
+    max_x = min(w - 1, int(max(p0[0], p1[0], p2[0])) + 1)
+    min_y = max(0, int(min(p0[1], p1[1], p2[1])))
+    max_y = min(h - 1, int(max(p0[1], p1[1], p2[1])) + 1)
+
+    def edge(a, b, c):
+        return (c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])
+
+    area = edge(p0, p1, p2)
+    if abs(area) < 1e-6:
+        return
+    for y in range(min_y, max_y + 1):
+        for x in range(min_x, max_x + 1):
+            p = (x + 0.5, y + 0.5)
+            w0 = edge(p1, p2, p)
+            w1 = edge(p2, p0, p)
+            w2 = edge(p0, p1, p)
+            if (area > 0 and w0 >= 0 and w1 >= 0 and w2 >= 0) or (area < 0 and w0 <= 0 and w1 <= 0 and w2 <= 0):
+                idx = (y * w + x) * 4
+                buf[idx:idx + 4] = rgba
+
+
+def create_shirt_decal_image(emblem="paper_plane", band_hex="", custom_decal_path=None):
+    emb = (emblem or "none").strip().lower()
+    if custom_decal_path and os.path.isfile(custom_decal_path):
+        try:
+            img = bpy.data.images.load(custom_decal_path, check_existing=True)
+            img.pack()
+            return img
+        except Exception:
+            pass
+
+    img_name = f"StoryFrame_ShirtDecal_{emb}_{band_hex.lstrip('#') or 'noband'}"
+    if img_name in bpy.data.images:
+        return bpy.data.images[img_name]
+
+    w, h = 256, 256
+    buf = [0.0] * (w * h * 4)
+
+    if band_hex:
+        br, bg, bb, _ = hex_to_rgba(band_hex)
+        # Convert linear back to sRGB approximation for image buffer
+        def lin_to_srgb(c):
+            return 12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+        band_rgba = [lin_to_srgb(br), lin_to_srgb(bg), lin_to_srgb(bb), 1.0]
+        for y in range(96, 160):
+            for x in range(w):
+                idx = (y * w + x) * 4
+                buf[idx:idx + 4] = band_rgba
+
+    black = [0.06, 0.07, 0.09, 1.0]
+    yellow = [0.96, 0.94, 0.22, 1.0]
+    yellow_shade = [0.82, 0.78, 0.14, 1.0]
+    white = [0.98, 0.98, 0.98, 1.0]
+    cyan = [0.15, 0.78, 0.95, 1.0]
+
+    if emb == "paper_plane":
+        # Classic diagonal paper plane pointing up-right with speed lines
+        tip = (196, 186)
+        top_wing = (68, 146)
+        mid_top = (108, 118)
+        fold_bot = (102, 92)
+        bot_wing = (154, 96)
+        _fill_triangle(buf, w, h, top_wing, tip, mid_top, yellow)
+        _fill_triangle(buf, w, h, mid_top, tip, fold_bot, yellow_shade)
+        _fill_triangle(buf, w, h, fold_bot, tip, bot_wing, yellow)
+        for a, b in (
+            (top_wing, tip), (tip, bot_wing), (bot_wing, fold_bot),
+            (fold_bot, mid_top), (mid_top, top_wing), (mid_top, tip), (fold_bot, tip),
+        ):
+            _draw_line(buf, w, h, a[0], a[1], b[0], b[1], 3.5, black)
+        # Speed lines
+        _draw_line(buf, w, h, 56, 84, 84, 102, 3.0, black)
+        _draw_line(buf, w, h, 72, 66, 98, 84, 3.0, black)
+        _draw_line(buf, w, h, 92, 54, 116, 70, 3.0, black)
+
+    elif emb == "star":
+        cx, cy = 128, 128
+        outer_r, inner_r = 52, 22
+        pts = []
+        for i in range(10):
+            ang = math.radians(90 + i * 36)
+            r = outer_r if i % 2 == 0 else inner_r
+            pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+        for i in range(10):
+            _fill_triangle(buf, w, h, (cx, cy), pts[i], pts[(i + 1) % 10], yellow)
+        for i in range(10):
+            _draw_line(buf, w, h, pts[i][0], pts[i][1], pts[(i + 1) % 10][0], pts[(i + 1) % 10][1], 3.2, black)
+
+    elif emb == "bolt":
+        p = [(146, 188), (94, 128), (124, 128), (108, 68), (166, 132), (134, 132)]
+        _fill_triangle(buf, w, h, p[0], p[1], p[2], yellow)
+        _fill_triangle(buf, w, h, p[2], p[4], p[5], yellow)
+        _fill_triangle(buf, w, h, p[5], p[3], p[2], yellow)
+        for i in range(len(p)):
+            _draw_line(buf, w, h, p[i][0], p[i][1], p[(i + 1) % len(p)][0], p[(i + 1) % len(p)][1], 3.2, black)
+
+    elif emb == "shield":
+        top_l, top_r = (84, 174), (172, 174)
+        mid_l, mid_r = (84, 118), (172, 118)
+        bot = (128, 68)
+        _fill_triangle(buf, w, h, top_l, top_r, mid_l, cyan)
+        _fill_triangle(buf, w, h, top_r, mid_r, mid_l, cyan)
+        _fill_triangle(buf, w, h, mid_l, mid_r, bot, white)
+        for a, b in ((top_l, top_r), (top_r, mid_r), (mid_r, bot), (bot, mid_l), (mid_l, top_l)):
+            _draw_line(buf, w, h, a[0], a[1], b[0], b[1], 3.5, black)
+
+    img = bpy.data.images.new(name=img_name, width=w, height=h, alpha=True)
+    img.pixels.foreach_set(buf)
+    img.pack()
+    return img
+
+
+def make_shirt_decal_material(name, emblem="paper_plane", band_hex="", custom_decal_path=None):
+    mat = bpy.data.materials.new(name=name)
+    if hasattr(mat, "use_nodes") and not mat.use_nodes:
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = create_shirt_decal_image(emblem, band_hex, custom_decal_path)
+    tex.extension = "CLIP"
+    bsdf.inputs["Roughness"].default_value = 0.44
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.40
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    if hasattr(mat, "shadow_method"):
+        mat.shadow_method = "NONE"
+    return mat
+
+
+def _add_flat_decal_quad(name, width, height, location, collection, material):
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    hw, hh = width * 0.5, height * 0.5
+    v0 = bm.verts.new((-hw, 0.0, -hh))
+    v1 = bm.verts.new((hw, 0.0, -hh))
+    v2 = bm.verts.new((hw, 0.0, hh))
+    v3 = bm.verts.new((-hw, 0.0, hh))
+    face = bm.faces.new((v0, v1, v2, v3))
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for loop, uv in zip(face.loops, uvs):
+        loop[uv_layer].uv = uv
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = location
+    obj.data.materials.append(material)
+    collection.objects.link(obj)
+    return obj
 
 
 # ---------------------------------------------------------------------------
@@ -607,6 +812,125 @@ def _attach_head_accessory(acc_type, head_joint, head_center_z, col, mat, prefix
         )
         bridge.parent = head_joint
 
+    elif acc == "aviator_goggles":
+        brown_dark = make_plastic_material(f"{prefix}_AvFrame", hex_to_rgba("#3E2516"), roughness=0.45, coat=0.06)
+        cream_mat = make_plastic_material(f"{prefix}_AvLining", hex_to_rgba("#E8D6B9"), roughness=0.52, coat=0.04)
+        lens_mat = make_plastic_material(f"{prefix}_AvLens", hex_to_rgba("#FEF08A"), roughness=0.18, coat=0.35, emission=0.08)
+
+        # Stepped voxel aviator cap crown (3 layers)
+        cap_base = _add_beveled_box(
+            f"{prefix}_AvCapBase", (0.62, 0.62, 0.22), (0, 0.01, head_center_z + 0.22), col, mat, 0.015
+        )
+        cap_base.parent = head_joint
+        cap_mid = _add_beveled_box(
+            f"{prefix}_AvCapMid", (0.52, 0.52, 0.10), (0, 0.01, head_center_z + 0.34), col, mat, 0.012
+        )
+        cap_mid.parent = head_joint
+        cap_top = _add_beveled_box(
+            f"{prefix}_AvCapTop", (0.38, 0.38, 0.07), (0, 0.01, head_center_z + 0.40), col, mat, 0.010
+        )
+        cap_top.parent = head_joint
+
+        # Back & side coverage + cream inner lining
+        cap_back = _add_beveled_box(
+            f"{prefix}_AvCapBack", (0.62, 0.26, 0.36), (0, 0.19, head_center_z + 0.05), col, mat, 0.015
+        )
+        cap_back.parent = head_joint
+        lining_back = _add_beveled_box(
+            f"{prefix}_AvLiningBack", (0.56, 0.18, 0.06), (0, 0.18, head_center_z - 0.13), col, cream_mat, 0.008
+        )
+        lining_back.parent = head_joint
+
+        # Side ear flaps + cream lining + straps
+        for side, sx in (("L", -0.29), ("R", 0.29)):
+            flap = _add_beveled_box(
+                f"{prefix}_AvFlap_{side}", (0.10, 0.34, 0.38), (sx, 0.03, head_center_z + 0.01), col, mat, 0.012
+            )
+            flap.parent = head_joint
+            lining = _add_beveled_box(
+                f"{prefix}_AvFlapLin_{side}", (0.06, 0.26, 0.30), (sx * 0.90, 0.02, head_center_z - 0.02), col, cream_mat, 0.008
+            )
+            lining.parent = head_joint
+            strap = _add_beveled_box(
+                f"{prefix}_AvStrap_{side}", (0.045, 0.06, 0.24), (sx * 0.98, -0.10, head_center_z - 0.22), col, brown_dark, 0.008
+            )
+            strap.parent = head_joint
+
+        # Forehead dual square lenses
+        for side, sx in (("L", -0.13), ("R", 0.13)):
+            f_rim = _add_beveled_box(
+                f"{prefix}_AvTopRim_{side}", (0.18, 0.08, 0.14), (sx, -0.28, head_center_z + 0.22), col, brown_dark, 0.012
+            )
+            f_rim.parent = head_joint
+            f_lens = _add_beveled_box(
+                f"{prefix}_AvTopLens_{side}", (0.13, 0.05, 0.10), (sx, -0.30, head_center_z + 0.22), col, lens_mat, 0.008
+            )
+            f_lens.parent = head_joint
+
+        # Wide front goggles over eyes
+        g_frame = _add_beveled_box(
+            f"{prefix}_AvGogFrame", (0.46, 0.09, 0.17), (0, -0.29, head_center_z + 0.04), col, brown_dark, 0.016
+        )
+        g_frame.parent = head_joint
+        g_lens = _add_beveled_box(
+            f"{prefix}_AvGogLens", (0.39, 0.06, 0.12), (0, -0.315, head_center_z + 0.04), col, lens_mat, 0.010
+        )
+        g_lens.parent = head_joint
+
+    elif acc == "officer_cap":
+        # Peaked inspector/police cap + front badge + rectangular glasses
+        visor_dark = make_plastic_material(f"{prefix}_CapVisorDark", hex_to_rgba("#111827"), roughness=0.28, coat=0.20)
+        badge_mat = make_plastic_material(f"{prefix}_CapBadge", hex_to_rgba("#CBD5E1"), roughness=0.25, metallic=0.65)
+        band = _add_roblox_head(
+            f"{prefix}_OffBand", 0.295, 0.11, (0, 0, head_center_z + 0.20), col, visor_dark
+        )
+        band.parent = head_joint
+        crown = _add_beveled_box(
+            f"{prefix}_OffCrown", (0.64, 0.60, 0.16), (0, 0.02, head_center_z + 0.29), col, mat, 0.03
+        )
+        crown.parent = head_joint
+        visor = _add_beveled_box(
+            f"{prefix}_OffVisor", (0.48, 0.24, 0.045), (0, -0.25, head_center_z + 0.145), col, visor_dark, 0.012
+        )
+        visor.rotation_euler = (math.radians(8), 0, 0)
+        visor.parent = head_joint
+        badge = _add_beveled_box(
+            f"{prefix}_OffBadge", (0.11, 0.04, 0.12), (0, -0.305, head_center_z + 0.28), col, badge_mat, 0.01
+        )
+        badge.parent = head_joint
+        # Black-rimmed rectangular glasses over eyes
+        for side, sx in (("L", -0.11), ("R", 0.11)):
+            rim = _add_beveled_box(
+                f"{prefix}_OffGlass_{side}", (0.17, 0.035, 0.105), (sx, -0.285, head_center_z + 0.035), col, visor_dark, 0.008
+            )
+            rim.parent = head_joint
+        bridge = _add_beveled_box(
+            f"{prefix}_OffGlassBridge", (0.09, 0.03, 0.025), (0, -0.285, head_center_z + 0.045), col, visor_dark, 0.005
+        )
+        bridge.parent = head_joint
+
+    elif acc == "hair_parted":
+        # Clean sculpted low-poly side-parted hair (bureaucrat / clerk style)
+        top = _add_beveled_box(
+            f"{prefix}_HairPartTop", (0.58, 0.56, 0.18), (0, 0.02, head_center_z + 0.22), col, mat, 0.035
+        )
+        top.parent = head_joint
+        crest = _add_beveled_box(
+            f"{prefix}_HairPartCrest", (0.42, 0.48, 0.08), (-0.05, 0.0, head_center_z + 0.30), col, mat, 0.025
+        )
+        crest.parent = head_joint
+        back = _add_beveled_box(
+            f"{prefix}_HairPartBack", (0.58, 0.14, 0.36), (0, 0.24, head_center_z + 0.08), col, mat, 0.025
+        )
+        back.parent = head_joint
+        for side, sx in (("L", -0.265), ("R", 0.265)):
+            temple = _add_beveled_box(
+                f"{prefix}_HairTemple_{side}", (0.07, 0.22, 0.26), (sx, 0.12, head_center_z + 0.10), col, mat, 0.018
+            )
+            temple.parent = head_joint
+
+
+
 
 def _attach_back_accessory(back_type, torso_joint, col, mat, prefix):
     bt = (back_type or "none").strip().lower()
@@ -705,11 +1029,19 @@ def build_roblox_character(char_data, collection, location=(0.0, 0.0, 0.0), rota
             "head_world_z": 1.95,
         }
 
-    skin_mat = make_plastic_material(f"{safe_prefix}_Skin", hex_to_rgba(palette["skin_hex"]), roughness=0.35, coat=0.18)
-    shirt_mat = make_plastic_material(f"{safe_prefix}_Shirt", hex_to_rgba(palette["shirt_hex"]), roughness=0.38, coat=0.15)
-    pants_mat = make_plastic_material(f"{safe_prefix}_Pants", hex_to_rgba(palette["pants_hex"]), roughness=0.42, coat=0.10)
-    shoes_mat = make_plastic_material(f"{safe_prefix}_Shoes", hex_to_rgba(palette["shoes_hex"]), roughness=0.30, coat=0.20)
-    acc_mat = make_plastic_material(f"{safe_prefix}_Acc", hex_to_rgba(palette["accessory_hex"]), roughness=0.32, coat=0.25)
+    skin_mat = make_plastic_material(f"{safe_prefix}_Skin", hex_to_rgba(palette["skin_hex"]), roughness=0.42, coat=0.06)
+    shirt_mat = make_plastic_material(f"{safe_prefix}_Shirt", hex_to_rgba(palette["shirt_hex"]), roughness=0.45, coat=0.06)
+    pants_mat = make_plastic_material(f"{safe_prefix}_Pants", hex_to_rgba(palette["pants_hex"]), roughness=0.52, coat=0.04)
+    shoes_mat = make_plastic_material(f"{safe_prefix}_Shoes", hex_to_rgba(palette["shoes_hex"]), roughness=0.36, coat=0.10)
+    sole_mat = make_plastic_material(f"{safe_prefix}_Sole", hex_to_rgba(palette["shoe_sole_hex"]), roughness=0.40, coat=0.08)
+    acc_mat = make_plastic_material(f"{safe_prefix}_Acc", hex_to_rgba(palette["accessory_hex"]), roughness=0.42, coat=0.08)
+
+    sleeve_lower_hex = palette.get("sleeve_lower_hex") or ""
+    sleeve_lower_mat = (
+        make_plastic_material(f"{safe_prefix}_SleeveLow", hex_to_rgba(sleeve_lower_hex), roughness=0.48, coat=0.05)
+        if sleeve_lower_hex
+        else shirt_mat
+    )
 
     # Joint hierarchy (feet rest at Z = 0.0)
     hips = _make_empty(f"{safe_prefix}_Hips", (0.0, 0.0, 0.78), collection, root)
@@ -720,23 +1052,117 @@ def build_roblox_character(char_data, collection, location=(0.0, 0.0, 0.0), rota
     leg_l_joint = _make_empty(f"{safe_prefix}_LegLJoint", (-0.15, 0.0, 0.0), collection, hips)
     leg_r_joint = _make_empty(f"{safe_prefix}_LegRJoint", (0.15, 0.0, 0.0), collection, hips)
 
-    # Torso mesh
-    torso_mesh = _add_beveled_box(f"{safe_prefix}_Torso", (0.58, 0.30, 0.74), (0, 0, 0.37), collection, shirt_mat)
+    # Torso mesh + collar + chest band & emblem decal + suit/clerk details
+    torso_mesh = _add_beveled_box(f"{safe_prefix}_Torso", (0.58, 0.30, 0.74), (0, 0, 0.37), collection, shirt_mat, 0.015)
     torso_mesh.parent = torso
 
-    # Arms (sleeve upper + skin hand lower)
-    for side, joint in (("L", arm_l_joint), ("R", arm_r_joint)):
-        arm_upper = _add_beveled_box(f"{safe_prefix}_ArmUpper_{side}", (0.22, 0.24, 0.44), (0, 0, -0.20), collection, shirt_mat, 0.03)
-        arm_upper.parent = joint
-        hand = _add_beveled_box(f"{safe_prefix}_Hand_{side}", (0.21, 0.23, 0.28), (0, 0, -0.54), collection, skin_mat, 0.03)
-        hand.parent = joint
+    outfit_style = palette.get("outfit_style") or "casual"
+    white_mat = make_plastic_material(f"{safe_prefix}_WhiteCloth", hex_to_rgba("#F8FAFC"), roughness=0.45, coat=0.05)
+    if outfit_style == "suit_tie":
+        tie_mat = make_plastic_material(f"{safe_prefix}_Tie", hex_to_rgba("#881337"), roughness=0.40, coat=0.08)
+        dark_trim = make_plastic_material(f"{safe_prefix}_SuitTrim", hex_to_rgba("#181E29"), roughness=0.48, coat=0.04)
+        silver_mat = make_plastic_material(f"{safe_prefix}_NameTag", hex_to_rgba("#E2E8F0"), roughness=0.30, metallic=0.4)
+        # White dress shirt V-panel + crimson tie
+        shirt_v = _add_beveled_box(f"{safe_prefix}_ShirtV", (0.18, 0.04, 0.24), (0, -0.145, 0.62), collection, white_mat, 0.008)
+        shirt_v.parent = torso
+        tie = _add_beveled_box(f"{safe_prefix}_TieMesh", (0.075, 0.045, 0.28), (0, -0.155, 0.54), collection, tie_mat, 0.008)
+        tie.parent = torso
+        # Jacket buttons + pocket flaps + silver name badge
+        for bidx, bz in enumerate((0.36, 0.22)):
+            btn = _add_beveled_box(f"{safe_prefix}_Btn_{bidx}", (0.032, 0.02, 0.032), (0, -0.154, bz), collection, dark_trim, 0.005)
+            btn.parent = torso
+        for side, px in (("L", -0.16), ("R", 0.16)):
+            pf = _add_beveled_box(f"{safe_prefix}_PocketFlap_{side}", (0.12, 0.02, 0.035), (px, -0.153, 0.18), collection, dark_trim, 0.004)
+            pf.parent = torso
+        tag = _add_beveled_box(f"{safe_prefix}_SuitTag", (0.11, 0.025, 0.055), (0.15, -0.155, 0.50), collection, silver_mat, 0.006)
+        tag.parent = torso
 
-    # Legs (pants + shoes)
+    elif outfit_style == "clerk_shirt":
+        placket_mat = make_plastic_material(f"{safe_prefix}_Placket", hex_to_rgba("#94A3B8"), roughness=0.48, coat=0.04)
+        placket = _add_beveled_box(f"{safe_prefix}_Placket", (0.05, 0.02, 0.68), (0, -0.152, 0.36), collection, placket_mat, 0.004)
+        placket.parent = torso
+        for side, rx in (("L", -0.10), ("R", 0.10)):
+            col_flap = _add_beveled_box(f"{safe_prefix}_Collar_{side}", (0.14, 0.03, 0.07), (rx, -0.148, 0.69), collection, shirt_mat, 0.006)
+            col_flap.rotation_euler = (0, math.radians(-18 if side == "L" else 18), 0)
+            col_flap.parent = torso
+        badge = _add_beveled_box(f"{safe_prefix}_IdBadge", (0.14, 0.03, 0.09), (0.15, -0.156, 0.52), collection, white_mat, 0.006)
+        badge.parent = torso
+
+    chest_band_hex = palette.get("chest_band_hex") or ""
+    if chest_band_hex:
+        band_mat = make_plastic_material(f"{safe_prefix}_Band", hex_to_rgba(chest_band_hex), roughness=0.44, coat=0.06)
+        band_mesh = _add_beveled_box(f"{safe_prefix}_ChestBand", (0.592, 0.312, 0.16), (0, 0, 0.37), collection, band_mat, 0.010)
+        band_mesh.parent = torso
+
+    chest_emblem = palette.get("chest_emblem") or "none"
+    custom_shirt_decal = rb.get("shirt_decal_path") or None
+    if chest_emblem != "none" or custom_shirt_decal:
+        decal_mat = make_shirt_decal_material(
+            f"{safe_prefix}_ShirtDecalMat",
+            emblem=chest_emblem,
+            band_hex="",
+            custom_decal_path=custom_shirt_decal,
+        )
+        decal_quad = _add_flat_decal_quad(
+            f"{safe_prefix}_ShirtDecal", 0.44, 0.44, (0, -0.158, 0.38), collection, decal_mat
+        )
+        decal_quad.parent = torso
+
+    # Arms (crisp blocky sleeves + optional white suit cuffs + skin hand + wristwatch/hand props)
+    wrist_watch_hex = palette.get("wrist_watch_hex") or ""
+    hand_prop = palette.get("hand_prop") or "none"
+    for side, joint in (("L", arm_l_joint), ("R", arm_r_joint)):
+        arm_upper = _add_beveled_box(f"{safe_prefix}_ArmUpper_{side}", (0.22, 0.24, 0.24), (0, 0, -0.09), collection, shirt_mat, 0.014)
+        arm_upper.parent = joint
+        arm_lower = _add_beveled_box(f"{safe_prefix}_ArmLower_{side}", (0.222, 0.242, 0.22), (0, 0, -0.31), collection, sleeve_lower_mat, 0.014)
+        arm_lower.parent = joint
+        if outfit_style == "suit_tie":
+            cuff = _add_beveled_box(f"{safe_prefix}_ShirtCuff_{side}", (0.215, 0.235, 0.055), (0, 0, -0.43), collection, white_mat, 0.010)
+            cuff.parent = joint
+        hand = _add_beveled_box(f"{safe_prefix}_Hand_{side}", (0.21, 0.23, 0.27), (0, 0, -0.545), collection, skin_mat, 0.015)
+        hand.parent = joint
+        if side == "R" and wrist_watch_hex:
+            strap_mat = make_plastic_material(f"{safe_prefix}_WatchStrap", hex_to_rgba(palette["shirt_hex"]), roughness=0.40, coat=0.08)
+            dial_mat = make_plastic_material(f"{safe_prefix}_WatchDial", hex_to_rgba(wrist_watch_hex), roughness=0.25, coat=0.20, emission=0.25)
+            strap = _add_beveled_box(f"{safe_prefix}_WatchStrap", (0.234, 0.254, 0.075), (0, 0, -0.45), collection, strap_mat, 0.012)
+            strap.parent = joint
+            dial = _add_beveled_box(f"{safe_prefix}_WatchDial", (0.04, 0.11, 0.10), (0.115, 0, -0.45), collection, dial_mat, 0.01)
+            dial.parent = joint
+        if side == "L" and hand_prop == "clipboard":
+            board_mat = make_plastic_material(f"{safe_prefix}_BoardMat", hex_to_rgba("#3F342D"), roughness=0.50, coat=0.05)
+            board = _add_beveled_box(f"{safe_prefix}_Clipboard", (0.04, 0.26, 0.34), (-0.12, -0.04, -0.58), collection, board_mat, 0.010)
+            board.parent = joint
+            paper = _add_beveled_box(f"{safe_prefix}_ClipPaper", (0.02, 0.21, 0.27), (-0.135, -0.04, -0.59), collection, white_mat, 0.004)
+            paper.parent = joint
+        elif side == "L" and hand_prop == "stamp":
+            stamp_mat = make_plastic_material(f"{safe_prefix}_StampMat", hex_to_rgba("#27201C"), roughness=0.42, coat=0.10)
+            base = _add_beveled_box(f"{safe_prefix}_StampBase", (0.20, 0.14, 0.07), (0, -0.04, -0.71), collection, stamp_mat, 0.012)
+            base.parent = joint
+            handle = _add_beveled_box(f"{safe_prefix}_StampHandle", (0.08, 0.08, 0.14), (0, -0.04, -0.62), collection, stamp_mat, 0.015)
+            handle.parent = joint
+
+    # Legs (crisp blocky pants + back pockets + multi-part sneakers / dress shoes)
+    pocket_mat = make_plastic_material(f"{safe_prefix}_Pocket", hex_to_rgba("#374151"), roughness=0.55, coat=0.02)
     for side, joint in (("L", leg_l_joint), ("R", leg_r_joint)):
-        leg = _add_beveled_box(f"{safe_prefix}_Leg_{side}", (0.25, 0.27, 0.62), (0, 0, -0.31), collection, pants_mat, 0.03)
+        leg = _add_beveled_box(f"{safe_prefix}_Leg_{side}", (0.25, 0.27, 0.62), (0, 0, -0.31), collection, pants_mat, 0.014)
         leg.parent = joint
-        shoe = _add_beveled_box(f"{safe_prefix}_Shoe_{side}", (0.26, 0.31, 0.16), (0, -0.02, -0.70), collection, shoes_mat, 0.025)
-        shoe.parent = joint
+        if outfit_style == "casual":
+            pocket = _add_beveled_box(f"{safe_prefix}_Pocket_{side}", (0.15, 0.025, 0.16), (0, 0.132, -0.15), collection, pocket_mat, 0.008)
+            pocket.parent = joint
+
+        if outfit_style == "casual" and palette["shoe_sole_hex"] != palette["shoes_hex"]:
+            shoe_upper = _add_beveled_box(f"{safe_prefix}_Shoe_{side}", (0.258, 0.29, 0.105), (0, -0.01, -0.665), collection, shoes_mat, 0.015)
+            shoe_upper.parent = joint
+            shoe_sole = _add_beveled_box(f"{safe_prefix}_Sole_{side}", (0.266, 0.325, 0.06), (0, -0.022, -0.745), collection, sole_mat, 0.012)
+            shoe_sole.parent = joint
+            toe_cap = _add_beveled_box(f"{safe_prefix}_ToeCap_{side}", (0.246, 0.10, 0.08), (0, -0.135, -0.705), collection, sole_mat, 0.014)
+            toe_cap.parent = joint
+            for lidx, ly in enumerate((-0.075, -0.035)):
+                lace = _add_beveled_box(f"{safe_prefix}_Lace_{side}_{lidx}", (0.13, 0.024, 0.018), (0, ly, -0.612), collection, sole_mat, 0.005)
+                lace.parent = joint
+        else:
+            shoe = _add_beveled_box(f"{safe_prefix}_Shoe_{side}", (0.258, 0.315, 0.155), (0, -0.02, -0.70), collection, shoes_mat, 0.018)
+            shoe.parent = joint
 
     # Head + Expressive Face Decal
     head_center_z = 0.24

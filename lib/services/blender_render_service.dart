@@ -502,10 +502,13 @@ class BlenderRenderService extends ChangeNotifier {
     final renderPy = await rootBundle.loadString('blender_engine/render_scene.py');
     final charPy = await rootBundle.loadString('blender_engine/roblox_character.py');
     final envPy = await rootBundle.loadString('blender_engine/roblox_environments.py');
+    final previewCharPy =
+        await rootBundle.loadString('blender_engine/preview_character.py');
     return blender_io.ensureEngineScriptsOnDisk({
       'render_scene.py': renderPy,
       'roblox_character.py': charPy,
       'roblox_environments.py': envPy,
+      'preview_character.py': previewCharPy,
     });
   }
 
@@ -956,6 +959,189 @@ class BlenderRenderService extends ChangeNotifier {
   Future<bool> revealPathInExplorer(String path) =>
       blender_io.revealFileInExplorer(path);
 
+  Future<bool> openFileInBlender(String blendPath) async {
+    if (!isDesktopSupported || !_config.isReady) return false;
+    return blender_io.launchBlenderGuiWithFile(_config.executablePath, blendPath);
+  }
+
+  Future<CharacterPreviewResult> renderCharacterPreview(
+    StoryCharacter character, {
+    void Function(String status)? onStatus,
+  }) async {
+    if (!isDesktopSupported || !_config.isReady) {
+      return const CharacterPreviewResult(
+        ok: false,
+        errorMessage: 'Configura o instala Blender primero desde el botón "Blender".',
+      );
+    }
+
+    _lastStatusMessage = 'Renderizando vista previa 3D de ${character.name}...';
+    notifyListeners();
+
+    try {
+      final scriptPath = await _prepareEngineScripts();
+      final outDir = _config.outputDir.isNotEmpty
+          ? _config.outputDir
+          : await blender_io.resolveDefaultOutputDirectory();
+      final charDir = _joinPath(outDir, 'characters');
+      final slug = _sanitizeSlug(character.name, 'personaje');
+      final pngPath = _joinPath(charDir, '${slug}_turnaround.png');
+      final glbPath = _joinPath(charDir, '$slug.glb');
+      final blendPath = _joinPath(charDir, '$slug.blend');
+      final htmlPath = _joinPath(charDir, '${slug}_visor3d.html');
+
+      final res = await blender_io.runBlenderPreviewScript(
+        blenderExecutable: _config.executablePath,
+        renderSceneScriptPath: scriptPath,
+        scriptName: 'preview_character.py',
+        payload: {
+          'character': {
+            'name': character.name,
+            'role': character.role,
+            'color_hex': character.colorHex,
+            'base_canonical_appearance': character.appearancePrompt,
+            'roblox': character.blender3dConfig,
+          },
+          'expression':
+              (character.blender3dConfig['expression'] as String?) ?? 'happy',
+          'output_png': pngPath,
+          'output_glb': glbPath,
+          'output_blend': blendPath,
+        },
+        outputPngPath: pngPath,
+        onOutputLine: (line) {
+          if (line.startsWith('STORYFRAME_PROGRESS|')) {
+            final parts = line.split('|');
+            if (parts.length >= 3) {
+              _lastStatusMessage = parts[2];
+              onStatus?.call(parts[2]);
+              notifyListeners();
+            }
+          }
+        },
+      );
+
+      if (!res.ok) {
+        final err = _shortError(res);
+        _lastStatusMessage = 'Error al generar vista previa 3D: $err';
+        return CharacterPreviewResult(ok: false, errorMessage: err);
+      }
+
+      final glbBytes = await blender_io.readBinaryFileBytes(glbPath);
+      final html = buildCharacterViewerHtml(
+        characterName: character.name,
+        role: character.role,
+        glbBytes: glbBytes,
+        pngBytes: res.outputBytes,
+      );
+      await blender_io.writeTextFileToPath(htmlPath, html);
+
+      final viewerUrl = blender_io.filePathToUriString(htmlPath);
+      _lastStatusMessage = 'Vista previa 3D de ${character.name} lista.';
+      return CharacterPreviewResult(
+        ok: true,
+        pngPath: pngPath,
+        pngBytes: res.outputBytes,
+        glbPath: glbBytes != null ? glbPath : null,
+        blendPath: blendPath,
+        viewerHtmlPath: htmlPath,
+        viewerUrl: viewerUrl,
+      );
+    } catch (e) {
+      _lastStatusMessage = 'Error en vista previa 3D: $e';
+      return CharacterPreviewResult(ok: false, errorMessage: '$e');
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  static String buildCharacterViewerHtml({
+    required String characterName,
+    required String role,
+    Uint8List? glbBytes,
+    Uint8List? pngBytes,
+  }) {
+    final safeName = characterName
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    final safeRole = role
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    final glbDataUri = glbBytes != null && glbBytes.isNotEmpty
+        ? 'data:model/gltf-binary;base64,${base64Encode(glbBytes)}'
+        : '';
+    final pngDataUri = pngBytes != null && pngBytes.isNotEmpty
+        ? 'data:image/png;base64,${base64Encode(pngBytes)}'
+        : '';
+
+    return '''<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>$safeName — Visor 3D StoryFrame Studio</title>
+  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1e293b, #0f172a);
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    h1 { font-size: 18px; font-weight: 700; }
+    .sub { font-size: 13px; color: #94a3b8; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      padding: 20px;
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    model-viewer {
+      width: 100%;
+      height: 70vh;
+      background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
+      border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .turnaround {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>$safeName — Modelo 3D Blender</h1>
+      <div class="sub">$safeRole · Arrastra para rotar 360° · Rueda para zoom</div>
+    </div>
+    <div class="sub">StoryFrame Studio</div>
+  </header>
+  <main>
+    ${glbDataUri.isNotEmpty ? '<model-viewer src="$glbDataUri" alt="$safeName" camera-controls auto-rotate shadow-intensity="1" exposure="1.05"></model-viewer>' : '<p class="sub">Vista 3D interactiva (.glb) no disponible; mostrando hoja turnaround renderizada.</p>'}
+    ${pngDataUri.isNotEmpty ? '<img class="turnaround" src="$pngDataUri" alt="Turnaround $safeName" />' : ''}
+  </main>
+</body>
+</html>''';
+  }
+
   String _shortError(blender_io.BlenderExecResult res) {
     final raw = res.stderrText.trim().isNotEmpty
         ? res.stderrText.trim()
@@ -964,4 +1150,26 @@ class BlenderRenderService extends ChangeNotifier {
     final lines = raw.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
     return lines.isEmpty ? 'Código ${res.exitCode}' : lines.last;
   }
+}
+
+class CharacterPreviewResult {
+  final bool ok;
+  final String? pngPath;
+  final Uint8List? pngBytes;
+  final String? glbPath;
+  final String? blendPath;
+  final String? viewerHtmlPath;
+  final String? viewerUrl;
+  final String? errorMessage;
+
+  const CharacterPreviewResult({
+    required this.ok,
+    this.pngPath,
+    this.pngBytes,
+    this.glbPath,
+    this.blendPath,
+    this.viewerHtmlPath,
+    this.viewerUrl,
+    this.errorMessage,
+  });
 }

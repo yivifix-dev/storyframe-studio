@@ -14,7 +14,7 @@ import '../services/gemini_service.dart';
 import '../services/seed_data.dart';
 import '../services/supabase_sync_service.dart';
 
-enum StudioTab { board, sheet, script, agents, scriptAi, bible, timeline }
+enum StudioTab { board, sheet, script, agents, scriptAi, bible, characters, timeline }
 
 class StudioController extends ChangeNotifier {
   final SupabaseSyncService syncService = SupabaseSyncService();

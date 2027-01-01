@@ -144,7 +144,9 @@ def _infer_preset(loc_data, scene_data):
         return "interior_room"
     if any(k in text for k in ("estudio", "blanco", "fondo neutro")):
         return "studio_clean"
-    return "city_street"
+    if any(k in text for k in ("pueblo", "plaza", "vecindario", "suburb", "soyvoly", "casa", "ayuntamiento", "escuela")):
+        return "soyvoly_town"
+    return "soyvoly_town"
 
 
 def build_environment(scene, loc_data, scene_data, collection):
@@ -355,6 +357,77 @@ def build_environment(scene, loc_data, scene_data, collection):
         _add_light("RimArea", "AREA", 300.0, "#FDE68A", (0.0, 5.5, 4.5), (65, 0, 180), collection, size=3.5)
         floor_mat = make_plastic_material("StudioFloor", hex_to_rgba("#F8FAFC"), roughness=0.35, coat=0.15)
         _add_box("StudioFloor", (28, 28, 0.2), (0, 2, -0.1), collection, floor_mat, 0.02)
+
+    # ---- PRESET 7B: SOYVOLY TOWN (Matte Voxel Town & Brick Rowhouses) ----
+    elif preset == "soyvoly_town":
+        _setup_world_sky(scene, "#E5F2F8", "#9ECAE8", strength=1.05)
+        _add_light("TownSun", "SUN", 3.4, "#FFFDF5", (12, -12, 18), (46, 12, 32), collection)
+        _add_light("TownFill", "AREA", 240.0, "#E0F2FE", (-8, -8, 10), (55, 0, -40), collection, size=7.0)
+
+        road_mat = make_plastic_material("TownRoad", hex_to_rgba("#7C8288"), roughness=0.72, coat=0.02)
+        sidewalk_mat = make_plastic_material("TownSidewalk", hex_to_rgba("#D6DBE0"), roughness=0.68, coat=0.02)
+        grass_mat = make_plastic_material("TownGrass", hex_to_rgba("#82A458"), roughness=0.78, coat=0.0)
+        white_paint = make_plastic_material("TownPaint", hex_to_rgba("#F8FAFC"), roughness=0.55, coat=0.02)
+        dark_win = make_plastic_material("TownDarkWin", hex_to_rgba("#27303A"), roughness=0.22, coat=0.35)
+        wood_mat = make_plastic_material("TownWood", hex_to_rgba("#B07C4F"), roughness=0.65, coat=0.02)
+        trunk_mat = make_plastic_material("TownTrunk", hex_to_rgba("#6E4B32"), roughness=0.70, coat=0.0)
+        leaf_mat = make_plastic_material("TownLeaf", hex_to_rgba("#5C8E3E"), roughness=0.65, coat=0.02)
+        lamp_pole = make_plastic_material("TownLampPole", hex_to_rgba("#25292E"), roughness=0.45, metallic=0.3)
+        lamp_glow = make_plastic_material("TownLampGlow", hex_to_rgba("#FEF08A"), roughness=0.2, emission=2.2)
+
+        # Ground, lawns, road & crossroad
+        _add_box("TownGrassBase", (80, 90, 0.4), (0, 14, -0.22), collection, grass_mat, 0.0)
+        _add_box("TownMainRoad", (6.8, 72, 0.08), (0, 14, 0.0), collection, road_mat, 0.01)
+        _add_box("TownCrossRoad", (52, 6.2, 0.08), (0, 6.0, 0.0), collection, road_mat, 0.01)
+        for side in (-1, 1):
+            _add_box(f"TownWalk_{side}", (2.4, 72, 0.14), (side * 4.6, 14, 0.05), collection, sidewalk_mat, 0.02)
+
+        # Dashed center lines & zebra crosswalks
+        for sy in range(-8, 34, 3):
+            if abs(sy - 6) > 3:
+                _add_box(f"TownDash_{sy}", (0.22, 1.3, 0.02), (0, sy, 0.045), collection, white_paint, 0.0)
+        for cx in (-2.4, -1.6, -0.8, 0.0, 0.8, 1.6, 2.4):
+            _add_box(f"CrossN_{cx}", (0.42, 1.8, 0.02), (cx, 1.8, 0.045), collection, white_paint, 0.0)
+            _add_box(f"CrossS_{cx}", (0.42, 1.8, 0.02), (cx, 10.2, 0.045), collection, white_paint, 0.0)
+
+        # Colorful brick townhouses on the right (+X)
+        townhouse_hexes = ["#C9684B", "#DDA74F", "#6B8BA4", "#C9684B", "#DFD5C5"]
+        roof_trim_mat = make_plastic_material("TownRoofTrim", hex_to_rgba("#C8C2B8"), roughness=0.60)
+        for idx, y in enumerate((11.5, 16.5, 21.5, 26.5, 31.5)):
+            tmat = make_plastic_material(f"RowHouse_{idx}", hex_to_rgba(townhouse_hexes[idx % len(townhouse_hexes)]), roughness=0.62, coat=0.02)
+            _add_box(f"RowBody_{idx}", (5.2, 4.9, 6.2), (9.2, y, 3.1), collection, tmat, 0.04)
+            _add_box(f"RowCornice_{idx}", (5.4, 5.0, 0.45), (9.2, y, 6.3), collection, roof_trim_mat, 0.03)
+            _add_box(f"RowSteps_{idx}", (1.1, 1.2, 0.65), (6.1, y - 1.2, 0.32), collection, sidewalk_mat, 0.02)
+            for wz in (2.0, 4.3):
+                for wy_off in (-1.3, 0.0, 1.3):
+                    _add_box(f"RowWinF_{idx}_{wz}_{wy_off}", (0.16, 0.78, 1.05), (6.58, y + wy_off, wz), collection, white_paint, 0.01)
+                    _add_box(f"RowWinG_{idx}_{wz}_{wy_off}", (0.18, 0.56, 0.84), (6.55, y + wy_off, wz), collection, dark_win, 0.01)
+
+        # Suburban house on the left (-X) with wooden picket fence
+        sub_mat = make_plastic_material("SubHouse", hex_to_rgba("#D8B67A"), roughness=0.62, coat=0.02)
+        sub_roof = make_plastic_material("SubRoof", hex_to_rgba("#8D6748"), roughness=0.65, coat=0.02)
+        _add_box("SubBody", (5.6, 6.2, 3.6), (-9.4, 15.0, 1.8), collection, sub_mat, 0.04)
+        for step, (rw, rh, rz) in enumerate(((6.2, 6.8, 0.55), (4.6, 6.8, 0.55), (2.8, 6.8, 0.55))):
+            _add_box(f"SubRoof_{step}", (rw, rh, 0.55), (-9.4, 15.0, 3.85 + step * 0.52), collection, sub_roof, 0.03)
+        _add_box("SubFenceFront", (0.14, 7.6, 0.85), (-6.0, 15.0, 0.42), collection, wood_mat, 0.01)
+
+        # Town Hall with clock tower at the end of the avenue
+        hall_mat = make_plastic_material("HallStone", hex_to_rgba("#E4D8C5"), roughness=0.62)
+        _add_box("TownHallBody", (12.0, 6.0, 6.2), (0, 40.0, 3.1), collection, hall_mat, 0.05)
+        _add_box("TownHallRoof", (12.4, 6.4, 0.9), (0, 40.0, 6.6), collection, sub_roof, 0.04)
+        _add_box("TownClockTower", (3.0, 3.0, 3.6), (0, 39.2, 8.6), collection, hall_mat, 0.04)
+        _add_box("TownClockFace", (1.2, 0.15, 1.2), (0, 37.65, 9.0), collection, white_paint, 0.02)
+
+        # Voxel trees, streetlamps & voxel clouds
+        for side in (-1, 1):
+            for ty in (0.5, 12.0, 22.0):
+                _add_blocky_tree(f"TownTree_{side}_{ty}", side * 5.2, ty, collection, trunk_mat, leaf_mat, 0.95)
+            for ly in (-2.0, 11.2, 20.5):
+                _add_lamp_post(f"TownLamp_{side}_{ly}", side * 3.7, ly, collection, lamp_pole, lamp_glow, False)
+
+        for ci, (cx, cy, cz) in enumerate(((-9, 34, 13), (10, 36, 14), (0, 44, 15))):
+            _add_box(f"VoxelCloudA_{ci}", (4.2, 1.6, 1.0), (cx, cy, cz), collection, white_paint, 0.03)
+            _add_box(f"VoxelCloudB_{ci}", (2.4, 1.4, 0.8), (cx + 0.3, cy, cz + 0.7), collection, white_paint, 0.03)
 
     # ---- PRESET 8 (Default): COLORFUL ROBLOX CITY STREET ----
     else:

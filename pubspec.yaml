@@ -67,6 +67,7 @@ flutter:
     - blender_engine/render_scene.py
     - blender_engine/roblox_character.py
     - blender_engine/roblox_environments.py
+    - blender_engine/preview_character.py
 
   # To add assets to your application, add an assets section, like this:
   # assets:

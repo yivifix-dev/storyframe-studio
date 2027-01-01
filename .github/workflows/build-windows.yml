@@ -56,21 +56,21 @@ jobs:
       - name: Publish GitHub Release with direct download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.13.0
-          name: StoryFrame Studio v1.13.0 (Windows x64)
+          tag_name: v1.14.0
+          name: StoryFrame Studio v1.14.0 (Windows x64)
           make_latest: true
           body: |
-            ## StoryFrame Studio v1.13.0 — Escritorio Windows (x64)
+            ## StoryFrame Studio v1.14.0 — Escritorio Windows (x64)
 
-            Novedades en v1.13.0 (**Monitor en Vivo de Blender + Pausar, Reanudar y Cancelar Render**):
-            - **Banner de Progreso en Vivo (visible en todas las pestañas)**:
-              - Muestra barra de progreso, porcentaje exacto (`%`), **Escena actual** (`Escena 5/14`), **Frame actual** (`Frame 48/120`), **tiempo transcurrido** y **tiempo estimado restante (ETA)**.
-              - El botón `Render Episodio MP4 (Blender)` también muestra el `%` o estado pausado en tiempo real.
-            - **Pausar y Reanudar en 1 clic**:
-              - **Pausar** congela el proceso `blender.exe` al instante en Windows (`NtSuspendProcess`), liberando la CPU a 0% sin perder el fotograma en curso ni distorsionar el ETA.
-              - **Reanudar** retoma exactamente donde se quedó (`NtResumeProcess`).
-              - **Cancelar** cierra el proceso limpiamente (`taskkill /T /F`) en cualquier momento, incluso estando pausado.
-            - Incluye **Compatibilidad Blender 5.x** (v1.12.2), **Agente 3 Guionista Acto por Acto + Fallback Gemini** (v1.12.1), **Fórmulas Virales e Inspiraciones** (v1.12.0) y **Motor Blender 3D Roblox** (v1.11.0).
+            Novedades en v1.14.0 (**Menú Personajes 3D + Estilo Juguete Voxel SoyVoly + Visor 360°**):
+            - **Nueva pestaña `Personajes 3D`**:
+              - Crea y diseña personajes directamente desde la app: piel, camisa, banda en el pecho, emblema (`paper_plane`, `star`, `bolt`, `shield`), mangas de 2 tonos, reloj, pantalón, tenis multiparte, trajes (`casual`, `suit_tie`, `clerk_shirt`) y objetos en mano (`clipboard`, `stamp`).
+              - Botones rápidos: **Aviador Pro**, **Inspector Pro** y **Oficinista**.
+              - **Renderizar Vista 3D** con Blender (hoja Frente / 3/4 / Espalda), exportación `.glb` + `.blend`, y **link de Visor 3D Interactivo 360°** (`*_visor3d.html`).
+            - **Motor 3D Blender mejorado**:
+              - Bordes nítidos estilo juguete mate, casco voxel `aviator_goggles`, `officer_cap` con lentes y `hair_parted`.
+              - Nuevo escenario **Pueblo SoyVoly (`soyvoly_town`)** con casas de ladrillo, pasos peatonales, árboles voxel, ayuntamiento y nubes voxel.
+            - Incluye todas las mejoras previas de v1.13.0 (progreso en vivo + pausa/reanudar), v1.12.2 (Blender 5.x) y v1.12.1 (Agente 3 + fallback Gemini).
 
             ### Cómo abrirla en Windows
             1. Descarga **`StoryFrame-Studio-Windows-x64.zip`**.

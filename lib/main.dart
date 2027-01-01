@@ -5,6 +5,7 @@ import 'state/studio_controller.dart';
 import 'widgets/agents_control_view.dart';
 import 'widgets/blender_config_dialog.dart';
 import 'widgets/blender_render_progress_banner.dart';
+import 'widgets/character_creator_view.dart';
 import 'widgets/gemini_config_dialog.dart';
 import 'widgets/gemini_relay_banner.dart';
 import 'widgets/procedural_sketch_art.dart';
@@ -457,6 +458,11 @@ class StudioShell extends StatelessWidget {
                         label: Text('Biblia del Proyecto'),
                       ),
                       ButtonSegment(
+                        value: StudioTab.characters,
+                        icon: Icon(Icons.accessibility_new_outlined, size: 15),
+                        label: Text('Personajes 3D'),
+                      ),
+                      ButtonSegment(
                         value: StudioTab.timeline,
                         icon: Icon(Icons.timeline_outlined, size: 15),
                         label: Text('Línea de Tiempo'),
@@ -551,6 +557,8 @@ class StudioShell extends StatelessWidget {
         return ScriptAiView(controller: controller);
       case StudioTab.bible:
         return ProjectBibleView(controller: controller);
+      case StudioTab.characters:
+        return CharacterCreatorView(controller: controller);
       case StudioTab.timeline:
         return TimelineAnimaticView(controller: controller);
     }

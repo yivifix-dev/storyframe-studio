@@ -774,4 +774,37 @@ void main() {
     expect(BlenderRenderProgress.formatClock(125), equals('02:05'));
     expect(BlenderRenderProgress.formatClock(3661), equals('1:01:01'));
   });
+
+  test('Character 3D constants and self-contained 3D HTML viewer generation', () {
+    expect(StoryConstants.robloxAccessories.containsKey('aviator_goggles'), isTrue);
+    expect(StoryConstants.robloxChestEmblems.containsKey('paper_plane'), isTrue);
+
+    final html = BlenderRenderService.buildCharacterViewerHtml(
+      characterName: 'Voly <Test>',
+      role: 'Protagonista',
+      glbBytes: Uint8List.fromList([1, 2, 3, 4]),
+      pngBytes: Uint8List.fromList([5, 6, 7]),
+    );
+    expect(html, contains('Voly &lt;Test&gt;'));
+    expect(html, contains('<model-viewer'));
+    expect(html, contains('data:model/gltf-binary;base64,'));
+    expect(html, contains('data:image/png;base64,'));
+  });
+
+  testWidgets('Personajes 3D tab opens CharacterCreatorView with preview & create controls', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(const StoryFrameApp());
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Personajes 3D'));
+    await tester.tap(find.text('Personajes 3D'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('btn_new_character_3d')), findsOneWidget);
+    expect(find.byKey(const ValueKey('btn_render_character_preview')), findsOneWidget);
+    expect(find.text('Diseñador 3D de Personaje'), findsOneWidget);
+  });
 }

@@ -487,3 +487,103 @@ Future<bool> revealFileInExplorer(String path) async {
   } catch (_) {}
   return false;
 }
+
+Future<BlenderExecResult> runBlenderPreviewScript({
+  required String blenderExecutable,
+  required String renderSceneScriptPath,
+  required String scriptName,
+  required Map<String, dynamic> payload,
+  required String outputPngPath,
+  void Function(String line)? onOutputLine,
+}) async {
+  final scriptFile = File(
+    '${File(renderSceneScriptPath).parent.path}${Platform.pathSeparator}$scriptName',
+  );
+  final tmpDir = await getTemporaryDirectory();
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final payloadFile = File(
+    '${tmpDir.path}${Platform.pathSeparator}sf_char_preview_$stamp.json',
+  );
+  await payloadFile.writeAsString(
+    const JsonEncoder.withIndent('  ').convert(payload),
+    flush: true,
+  );
+
+  final outFile = File(outputPngPath);
+  if (!await outFile.parent.exists()) {
+    await outFile.parent.create(recursive: true);
+  }
+
+  final stdoutLines = <String>[];
+  final stderrLines = <String>[];
+  try {
+    final proc = await Process.start(
+      blenderExecutable,
+      [
+        '--background',
+        '--python-exit-code',
+        '1',
+        '--python',
+        scriptFile.path,
+        '--',
+        payloadFile.path,
+      ],
+      environment: const {'PYTHONUNBUFFERED': '1'},
+    );
+    final outSub = proc.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+      stdoutLines.add(line);
+      onOutputLine?.call(line);
+    });
+    final errSub = proc.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+      stderrLines.add(line);
+    });
+
+    final exitCode = await proc.exitCode;
+    await outSub.cancel();
+    await errSub.cancel();
+    final ok = exitCode == 0 && await outFile.exists();
+    final bytes = ok ? await outFile.readAsBytes() : null;
+    return BlenderExecResult(
+      ok: ok,
+      exitCode: exitCode,
+      stdoutText: stdoutLines.join('\n'),
+      stderrText: stderrLines.join('\n'),
+      outputFilePath: ok ? outFile.path : null,
+      outputBytes: bytes,
+    );
+  } catch (e) {
+    return BlenderExecResult(
+      ok: false,
+      exitCode: -1,
+      stdoutText: stdoutLines.join('\n'),
+      stderrText: '$e\n${stderrLines.join('\n')}',
+    );
+  } finally {
+    try {
+      if (await payloadFile.exists()) await payloadFile.delete();
+    } catch (_) {}
+  }
+}
+
+Future<void> writeTextFileToPath(String path, String content) async {
+  final file = File(path);
+  if (!await file.parent.exists()) {
+    await file.parent.create(recursive: true);
+  }
+  await file.writeAsString(content, flush: true);
+}
+
+Future<Uint8List?> readBinaryFileBytes(String path) async {
+  final file = File(path);
+  if (!await file.exists()) return null;
+  return file.readAsBytes();
+}
+
+String filePathToUriString(String path) => Uri.file(path).toString();
+

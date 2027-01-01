@@ -90,3 +90,23 @@ Future<String?> materializeAudioTrackToFile({
   required String targetPath,
 }) async =>
     null;
+
+Future<BlenderExecResult> runBlenderPreviewScript({
+  required String blenderExecutable,
+  required String renderSceneScriptPath,
+  required String scriptName,
+  required Map<String, dynamic> payload,
+  required String outputPngPath,
+  void Function(String line)? onOutputLine,
+}) async =>
+    const BlenderExecResult(
+      ok: false,
+      exitCode: -1,
+      stderrText: 'La vista previa 3D con Blender solo está disponible en Desktop.',
+    );
+
+Future<void> writeTextFileToPath(String path, String content) async {}
+
+Future<Uint8List?> readBinaryFileBytes(String path) async => null;
+
+String filePathToUriString(String path) => path;
